@@ -53,6 +53,7 @@
 
 :- use_module(library(http/json)).
 :- use_module(library(http/http_open)).
+:- use_module(estacion, [resolver_persona/2]).
 :- use_module(library(lists)).
 :- use_module(library(apply)).
 
@@ -130,6 +131,15 @@ persona_de(J, persona(P)) :- campo_atomo(J, persona_id, P), !.
 persona_de(J, ambigua(Ps)) :-
     campo(J, candidatos, Cs), is_list(Cs), Cs \== [], !,
     maplist(a_atomo, Cs, Ps0), sort(Ps0, Ps).
+%  Sin persona_id (así guarda la BD un alias ambiguo): se resuelve el
+%  texto original con la tabla de alias. "doc" -> ambigua([valcarcel, vidal]).
+persona_de(J, Quien) :-
+    campo(J, persona_texto, Texto), !,
+    resolver_persona(Texto, Cands),
+    (   Cands = [P]       -> Quien = persona(P)
+    ;   Cands = [_, _|_]  -> Quien = ambigua(Cands)
+    ;   Quien = nadie
+    ).
 persona_de(_, nadie).
 
 %  Dónde
@@ -154,7 +164,10 @@ donde(_, _, ninguno).
 cuando(J, t(S, MargenS)) :-
     campo(J, ts_utc, TS), TS \== null,
     ts_a_seg(TS, S), !,
-    (   campo(J, margen_min, M), number(M) -> MargenS is round(M * 60)
+    %  "ts_margen_min" es el nombre de la columna en la BD y en Java;
+    %  "margen_min" se acepta por compatibilidad con el ejemplo.
+    (   ( campo(J, ts_margen_min, M) ; campo(J, margen_min, M) ), number(M)
+    ->  MargenS is round(M * 60)
     ;   MargenS = 0
     ).
 cuando(_, desconocida).
