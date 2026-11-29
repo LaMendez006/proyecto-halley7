@@ -273,3 +273,78 @@ CREATE TABLE IF NOT EXISTS cadena (
     creado_en       TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (tabla, registro_id)              -- cada registro entra a la cadena una sola vez
 );
+
+
+
+-- ---------------------------------------------------------------------
+-- 3. SNAPSHOTS Y VISTA CORREGIDA
+--
+-- La evidencia original nunca cambia. Una corrección se guarda aparte
+-- (tabla correcciones) y aquí se APLICA al leer, sin tocar la fila.
+--
+-- evidencia_snapshot(version, vista) devuelve la evidencia tal como
+-- existía cuando la cadena llegaba al eslabón "version":
+--   * solo la evidencia cuyo eslabón tiene seq <= version;
+--   * con vista = 'corregida', además se aplican las correcciones cuyo
+--     eslabón tiene seq <= version (la última versión de cada campo);
+--   * con vista = 'original', se ignoran todas las correcciones.
+-- Siempre en el mismo orden (por seq), para que dos consultas con el
+-- mismo snapshot reciban exactamente la misma lista.
+-- Es lo que permite reconstruir una respuesta pasada (criterio 10).
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION evidencia_snapshot(p_version BIGINT, p_vista TEXT)
+RETURNS TABLE (
+    seq BIGINT, id TEXT, fuente_id TEXT, origen TEXT, linea INT, tipo TEXT,
+    persona_texto TEXT, persona_id TEXT, tarjeta_codigo TEXT, modulo_id TEXT, puerta_id TEXT,
+    ts_utc TIMESTAMPTZ, ts_precision TEXT, ts_margen_min INT, ts_original TEXT,
+    estado TEXT, datos JSONB, crudo TEXT,
+    corregido BOOLEAN     -- TRUE si al menos un campo viene de una corrección
+)
+LANGUAGE sql STABLE AS $$
+    WITH ev AS (
+        -- Evidencia que ya estaba en la cadena en ese snapshot.
+        SELECT e.*
+        FROM evidencia e
+        JOIN cadena c ON c.tabla = 'evidencia' AND c.registro_id = e.id
+        WHERE c.seq <= p_version
+    ),
+    corr AS (
+        -- Última corrección de cada campo de cada registro, solo entre las
+        -- que existían en el snapshot. DISTINCT ON se queda con la primera
+        -- fila de cada grupo según el ORDER BY: la de versión más alta.
+        SELECT DISTINCT ON (k.evidencia_id, k.campo)
+               k.evidencia_id, k.campo, k.valor_nuevo
+        FROM correcciones k
+        JOIN cadena c ON c.tabla = 'correcciones' AND c.registro_id = k.id
+        WHERE c.seq <= p_version AND p_vista = 'corregida'
+        ORDER BY k.evidencia_id, k.campo, k.version DESC
+    )
+    SELECT ev.seq, ev.id, ev.fuente_id, ev.origen, ev.linea, ev.tipo,
+           ev.persona_texto,
+           CASE WHEN cp.evidencia_id IS NULL THEN ev.persona_id     ELSE cp.valor_nuevo END,
+           CASE WHEN ct.evidencia_id IS NULL THEN ev.tarjeta_codigo ELSE ct.valor_nuevo END,
+           CASE WHEN cm.evidencia_id IS NULL THEN ev.modulo_id      ELSE cm.valor_nuevo END,
+           ev.puerta_id,
+           CASE WHEN cts.evidencia_id IS NULL THEN ev.ts_utc ELSE cts.valor_nuevo::timestamptz END,
+           -- Una hora corregida por una agencia se toma como exacta.
+           CASE WHEN cts.evidencia_id IS NULL THEN ev.ts_precision  ELSE 'exacta' END,
+           CASE WHEN cts.evidencia_id IS NULL THEN ev.ts_margen_min ELSE 0 END,
+           ev.ts_original,
+           CASE WHEN ce.evidencia_id IS NULL THEN ev.estado ELSE ce.valor_nuevo END,
+           ev.datos, ev.crudo,
+           (cp.evidencia_id IS NOT NULL OR ct.evidencia_id IS NOT NULL OR cm.evidencia_id IS NOT NULL
+            OR cts.evidencia_id IS NOT NULL OR ce.evidencia_id IS NOT NULL)
+    FROM ev
+    LEFT JOIN corr cp  ON cp.evidencia_id  = ev.id AND cp.campo  = 'persona_id'
+    LEFT JOIN corr ct  ON ct.evidencia_id  = ev.id AND ct.campo  = 'tarjeta_codigo'
+    LEFT JOIN corr cm  ON cm.evidencia_id  = ev.id AND cm.campo  = 'modulo_id'
+    LEFT JOIN corr cts ON cts.evidencia_id = ev.id AND cts.campo = 'ts_utc'
+    LEFT JOIN corr ce  ON ce.evidencia_id  = ev.id AND ce.campo  = 'estado'
+    ORDER BY ev.seq
+$$;
+
+-- Vista con la evidencia de HOY (hasta el último eslabón), con las
+-- correcciones aplicadas. La original es la tabla evidencia tal cual.
+CREATE OR REPLACE VIEW evidencia_corregida AS
+SELECT *
+FROM evidencia_snapshot((SELECT coalesce(max(seq), 0) FROM cadena), 'corregida');
