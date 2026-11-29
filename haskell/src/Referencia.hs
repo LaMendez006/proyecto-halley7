@@ -26,6 +26,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Tipos
 import Persona
+import CSV
 
 -- | Una puerta de estacion.csv y los módulos que conecta.
 data Conexion = Conexion
@@ -182,51 +183,4 @@ puertaEntre tabla a b =
         || (cModulo1 c == b && cModulo2 c == a)
     ]
 
--- ---------------------------------------------------------------------
--- Utilidades de CSV
--- ---------------------------------------------------------------------
 
--- | Salta el encabezado esperado. Si no coincide, lo registra como problema
--- y sigue parseando desde la primera línea (nada se descarta en silencio).
-preparar :: Fuente -> [Text] -> Text -> ([Problema], [(Int, Text)])
-preparar fuente esperado txt =
-  case zip [1 ..] (map quitarBOM (T.lines txt)) of
-    [] ->
-      ([problema fuente 1 Corrupto "archivo vacío" "" Alta], [])
-    ((n, primera):resto)
-      | esEncabezado esperado primera -> ([], resto)
-      | otherwise ->
-          ( [ problema fuente n Corrupto
-                ("encabezado inesperado; se esperaba: " <> T.intercalate "," esperado)
-                primera Media
-            ]
-          , (n, primera) : resto
-          )
-
-esEncabezado :: [Text] -> Text -> Bool
-esEncabezado esperado linea =
-  map (T.toLower . T.strip) (T.splitOn "," linea) == esperado
-
-campos :: Text -> [Text]
-campos = map T.strip . T.splitOn ","
-
-quitarBOM :: Text -> Text
-quitarBOM = T.dropWhile (== '\xfeff')
-
-problema :: Fuente -> Int -> TipoProblema -> Text -> Text -> Severidad -> Problema
-problema fuente linea tipo descripcion crudo severidad =
-  Problema
-    { pId = "prob-" <> fuenteTexto fuente <> "-" <> pad3 linea
-    , pFuente = fuente
-    , pLinea = linea
-    , pTipo = tipo
-    , pDescripcion = descripcion
-    , pCrudo = crudo
-    , pSeveridad = severidad
-    , pEvidencia = []
-    }
-
-pad3 :: Int -> Text
-pad3 n =
-  let s = show n
-  in T.pack (replicate (max 0 (3 - length s)) '0' ++ s)
