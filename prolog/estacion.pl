@@ -148,11 +148,22 @@ persona_abre(Persona, P) :-
    ------------------------------------------------------------------- */
 resolver_persona(Texto, Candidatos) :-
     normalizar(Texto, T),
+    candidatos(T, Candidatos0),
+    (   Candidatos0 == [], sin_articulo(T, T2)      % "el doc" -> "doc"
+    ->  candidatos(T2, Candidatos)
+    ;   Candidatos = Candidatos0
+    ).
+
+candidatos(T, Candidatos) :-
     (   persona(T, _, _)
     ->  Candidatos = [T]
     ;   findall(P, alias(T, P), Ps),
         sort(Ps, Candidatos)
     ).
+
+sin_articulo(T, T2) :-
+    member(Art, ['el ', 'la ']),
+    atom_concat(Art, T2, T), !.
 
 %  Minúsculas y sin espacios sobrantes; acepta átomo o string.
 normalizar(Texto, Atomo) :-

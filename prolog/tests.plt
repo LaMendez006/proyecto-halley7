@@ -71,6 +71,10 @@ test(apellido_directo) :-
 test(desconocido) :-
     resolver_persona("Fulano", []).
 
+test(alias_con_articulo) :-
+    resolver_persona("el doc", [valcarcel, vidal]),
+    resolver_persona("La doctora", [valcarcel, vidal]).
+
 %  Los hechos coinciden con estacion.csv (no hay errores de copia).
 test(puertas_igual_que_csv) :-
     ruta_entrada('estacion.csv', R),
@@ -172,6 +176,23 @@ test(corte_energia) :-
 test(conteo_presencia) :-
     snap_ejemplo(S),
     evento(S, ev('pres-000004', presencia, _, _, conteo('LAB-A', 0), t(5400, 0), _, _)), !.
+
+%  Formato de Java: margen en "ts_margen_min" y desde/hacia dentro de "datos".
+test(formato_java) :-
+    atom_json_dict('[{"id":"tarj-000005","fuente":"tarjetas","tipo":"acceso_tarjeta","tarjeta":"IV-07","puerta":"P4","ts_utc":"2041-06-14T01:20:33Z","ts_margen_min":2,"estado":"valido","datos":{"desde":"LAB-B","hacia":"GEN","resultado":"OK"}}]', L, []),
+    json_a_snapshot(L, snapshot(0, [ev(_, _, _, tarjeta('IV-07'), acceso('P4', 'LAB-B', 'GEN', ok), t(4833, 120), valido, _)])).
+
+%  La BD guarda persona_id NULL cuando el alias es ambiguo: Prolog
+%  resuelve persona_texto con la tabla de alias.
+test(persona_texto_ambiguo) :-
+    atom_json_dict('[{"id":"b-1","fuente":"bitacora","tipo":"nota_bitacora","persona_texto":"el doc","persona_id":null,"modulo":"DOR","ts_utc":"2041-06-14T01:50:00Z","estado":"ambiguo","crudo":"..."},{"id":"r-1","fuente":"radio","tipo":"mensaje_radio","persona_texto":"Luka","ts_utc":"2041-06-14T02:31:00Z","estado":"valido","crudo":"..."}]', L, []),
+    json_a_snapshot(L, snapshot(0, [ev('b-1', _, _, Q1, en('DOR'), _, _, _),
+                                    ev('r-1', _, _, persona(petrov), ninguno, _, _, _)])),
+    Q1 == ambigua([valcarcel, vidal]).   % "el doc" -> "doc" (sin artículo)
+
+test(persona_texto_doc) :-
+    atom_json_dict('[{"id":"b-2","fuente":"bitacora","tipo":"nota_bitacora","persona_texto":"doc","ts_utc":"2041-06-14T01:50:00Z","estado":"ambiguo","crudo":"..."}]', L, []),
+    json_a_snapshot(L, snapshot(0, [ev('b-2', _, _, ambigua([valcarcel, vidal]), _, _, _, _)])).
 
 %  Lo mismo desde una lista JSON (como llegará en POST /preguntar).
 test(desde_lista_json) :-
