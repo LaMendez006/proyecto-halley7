@@ -6,11 +6,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import halley.consultas.ResultadoConsulta;
+import halley.consultas.ServicioConsultas;
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 import halley.persistencia.Almacen;
 import halley.persistencia.AlmacenException;
+import halley.razonador.Razonador;
+import halley.razonador.RazonadorException;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -36,6 +40,8 @@ import java.util.concurrent.TimeUnit;
  *   <li>{@code POST /evidencia}: recibir eventos y problemas (Haskell, Julia).</li>
  *   <li>{@code GET /evidencia?vista=...&snapshot=...}: leer un snapshot
  *       (Prolog como respaldo, el informe de Julia).</li>
+ *   <li>{@code POST /consultas}: un investigador hace una pregunta; Java
+ *       toma el snapshot, le pregunta a Prolog y guarda la respuesta.</li>
  * </ul>
  *
  * <p><b>Concurrencia (C4):</b> las peticiones las atiende un pool fijo de
@@ -54,6 +60,7 @@ public final class ServidorHttp {
     private final HttpServer servidor;
     private final ExecutorService hilos;
     private final Almacen almacen;
+    private final ServicioConsultas consultas;
 
     /**
      * Crea el servidor (todavía no lo arranca).
@@ -62,9 +69,12 @@ public final class ServidorHttp {
      * @param cantidadHilos tamaño del pool de hilos
      * @param almacen dónde se guarda la evidencia (PostgreSQL en producción,
      *                uno falso en memoria en las pruebas)
+     * @param razonador quien responde las preguntas (Prolog en producción,
+     *                  uno falso en las pruebas)
      */
-    public ServidorHttp(int puerto, int cantidadHilos, Almacen almacen) throws IOException {
+    public ServidorHttp(int puerto, int cantidadHilos, Almacen almacen, Razonador razonador) throws IOException {
         this.almacen = almacen;
+        this.consultas = new ServicioConsultas(almacen, razonador);
         // El 0 del segundo argumento deja el tamaño de la cola de
         // conexiones pendientes en el valor por defecto del sistema.
         this.servidor = HttpServer.create(new InetSocketAddress(puerto), 0);
@@ -74,6 +84,7 @@ public final class ServidorHttp {
         // Rutas disponibles.
         servidor.createContext("/ping", this::ping);
         servidor.createContext("/evidencia", this::evidencia);
+        servidor.createContext("/consultas", this::consultas);
     }
 
     /** Empieza a aceptar peticiones. */
@@ -201,6 +212,56 @@ public final class ServidorHttp {
             // El detalle completo va al log del servidor; al cliente, el mensaje.
             System.err.println("POST /evidencia: " + e.getMessage());
             responderError(ex, e.esDatoInvalido() ? 400 : 503, e.getMessage());
+        }
+    }
+
+    /**
+     * POST /consultas: un investigador hace una pregunta.
+     * <pre>
+     * {"investigador":"ana", "vista":"corregida",
+     *  "pregunta":{"pregunta":"quien_pudo_estar","modulo":"ALM","desde":"01:50","hasta":"02:00"}}
+     * </pre>
+     * {@code vista} es opcional (por defecto "corregida"). Respuestas:
+     * <ul>
+     *   <li>200: {"consulta_id":..., "snapshot_version":N, "vista":..., "respuesta":{lo que dijo Prolog}}</li>
+     *   <li>400: falta el investigador, la pregunta no es un objeto o la vista no es válida.</li>
+     *   <li>502: Prolog respondió algo que Java no acepta (resultado inválido,
+     *       evidencia de ejemplo, otro snapshot o evidencia inexistente).</li>
+     *   <li>503: Prolog o la base no están disponibles. Se puede reintentar.</li>
+     * </ul>
+     * Nunca se inventa una respuesta: si algo falla, no se guarda nada.
+     */
+    private void consultas(HttpExchange ex) throws IOException {
+        if (!"POST".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use POST");
+            return;
+        }
+        try {
+            JsonNode cuerpo = leerJson(ex);
+            if (!cuerpo.isObject()) {
+                throw new IllegalArgumentException("se esperaba un objeto JSON con 'investigador' y 'pregunta'");
+            }
+            String investigador = cuerpo.path("investigador").asText("");
+            String vista = cuerpo.path("vista").asText(Snapshot.CORREGIDA);
+            ResultadoConsulta r = consultas.consultar(investigador, vista, cuerpo.get("pregunta"));
+
+            ObjectNode respuesta = JSON.createObjectNode();
+            respuesta.put("consulta_id", r.consultaId());
+            respuesta.put("investigador", investigador.trim());
+            respuesta.put("snapshot_version", r.snapshotVersion());
+            respuesta.put("vista", r.vista());
+            respuesta.set("respuesta", JSON.readTree(r.respuesta().contenidoJson()));
+            responderJson(ex, 200, respuesta.toString());
+        } catch (IllegalArgumentException | JsonProcessingException e) {
+            responderError(ex, 400, e.getMessage());
+        } catch (RazonadorException e) {
+            System.err.println("POST /consultas: " + e.getMessage());
+            responderError(ex, e.esReintentable() ? 503 : 502, e.getMessage());
+        } catch (AlmacenException e) {
+            System.err.println("POST /consultas: " + e.getMessage());
+            // Dato rechazado = Prolog citó algo que la base no acepta (502);
+            // si no, la base no está disponible (503).
+            responderError(ex, e.esDatoInvalido() ? 502 : 503, e.getMessage());
         }
     }
 

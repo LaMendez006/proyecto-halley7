@@ -3,6 +3,7 @@ package halley;
 import halley.http.ServidorHttp;
 import halley.persistencia.AlmacenPostgres;
 import halley.persistencia.BaseDatos;
+import halley.razonador.ClienteProlog;
 
 /**
  * Punto de entrada del servidor central de Halley-7.
@@ -28,7 +29,13 @@ public final class App {
         BaseDatos bd = BaseDatos.desdeEntorno();
         System.out.println("Base de datos: " + bd.url());
 
-        ServidorHttp servidor = new ServidorHttp(config.puertoHttp(), config.hilos(), new AlmacenPostgres(bd));
+        // Prolog se configura con HALLEY_PROLOG_PORT. Tampoco se conecta aquí:
+        // si Prolog no está arriba, las consultas responden 503 y el resto
+        // del servidor (recibir evidencia, leer snapshots) sigue funcionando.
+        ClienteProlog prolog = ClienteProlog.desdeEntorno();
+
+        ServidorHttp servidor = new ServidorHttp(config.puertoHttp(), config.hilos(),
+                new AlmacenPostgres(bd), prolog);
         servidor.iniciar();
         System.out.printf("Halley-7 Java escuchando en http://localhost:%d (%d hilos)%n",
                 servidor.puerto(), config.hilos());
