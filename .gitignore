@@ -6,3 +6,4 @@ logs/
 run/
 data/queue/
 config/halley.env
+config/halley-test.env

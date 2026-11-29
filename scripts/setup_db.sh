@@ -8,8 +8,12 @@
 #     ./scripts/setup_db.sh --reiniciar  BORRA la base y la crea de cero
 #                                        (solo para desarrollo; pide confirmar)
 #
+# Para preparar OTRA base (por ejemplo la de pruebas automáticas) se
+# indica otro archivo de configuración:
+#     HALLEY_ENV_FILE=config/halley-test.env ./scripts/setup_db.sh
+#
 # Qué hace, en orden:
-#   1. Carga config/halley.env.
+#   1. Carga config/halley.env (o el archivo indicado en HALLEY_ENV_FILE).
 #   2. Crea el rol de la aplicación si no existe (y actualiza su clave).
 #   3. Crea la base si no existe, con el administrador como dueño.
 #   4. Aplica db/schema.sql, db/triggers.sql y db/semillas.sql.
@@ -25,6 +29,7 @@ set -euo pipefail
 # psql debe leer los .sql y los CSV como UTF-8. En Windows usa WIN1252 por
 # defecto y rompe las tildes (Valcarcel, Almacen, estacion).
 export PGCLIENTENCODING=UTF8
+
 # Ir a la raíz del repositorio (la carpeta padre de scripts/), para que
 # las rutas relativas (db/..., data/entrada/...) funcionen siempre.
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -33,9 +38,12 @@ cd "$RAIZ"
 # ---------------------------------------------------------------------
 # 1. Configuración
 # ---------------------------------------------------------------------
-if [[ ! -f config/halley.env ]]; then
-    echo "ERROR: no existe config/halley.env" >&2
-    echo "       Cópienlo del ejemplo:  cp config/halley.env.example config/halley.env" >&2
+# Archivo de configuración: el indicado en HALLEY_ENV_FILE o, si no se
+# indicó ninguno, config/halley.env.
+ENV_FILE="${HALLEY_ENV_FILE:-config/halley.env}"
+if [[ ! -f "$ENV_FILE" ]]; then
+    echo "ERROR: no existe $ENV_FILE" >&2
+    echo "       Cópienlo del ejemplo:  cp config/halley.env.example $ENV_FILE" >&2
     exit 1
 fi
 # "set -a" exporta automáticamente todas las variables que se definan
@@ -45,7 +53,7 @@ fi
 # un \r pegado al final de la clave.
 set -a
 # shellcheck disable=SC1090
-source <(tr -d '\r' < config/halley.env)
+source <(tr -d '\r' < "$ENV_FILE")
 set +a
 
 # ---------------------------------------------------------------------
@@ -90,7 +98,7 @@ fi
 # format() solo si el rol no existe y se ejecuta con \gexec.
 # %I pone comillas de identificador y %L comillas de texto: así una clave
 # con comillas o espacios no rompe la orden (ni permite inyección SQL).
-# Luego se actualiza la clave siempre, por si cambió en halley.env.
+# Luego se actualiza la clave siempre, por si cambió en el archivo de configuración.
 # ---------------------------------------------------------------------
 psql_admin postgres -v usuario="$HALLEY_DB_USER" -v clave="$HALLEY_DB_PASSWORD" <<'SQL'
 SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', :'usuario', :'clave')
@@ -139,4 +147,3 @@ UNION ALL SELECT 'puertas:',  count(*) FROM puertas
 UNION ALL SELECT 'alias:',    count(*) FROM alias;
 SQL
 echo "Listo: base '$HALLEY_DB_NAME' preparada."
-
