@@ -1,9 +1,0 @@
-target/
-dist-newstyle/
-.julia/
-*.log
-logs/
-run/
-data/queue/
-config/halley.env
-config/halley-test.env
