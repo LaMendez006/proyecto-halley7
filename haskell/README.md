@@ -15,8 +15,11 @@ Ya están implementados y probados:
 - `Json`: serialización de evento, problema y lote `POST /evidencia`.
 - `Codificacion`: lectura explícita de UTF-8 (Windows no usa UTF-8 por
   defecto con `Data.Text.IO.readFile`).
+- `Parser.Tarjetas`: lee `tarjetas.csv`, resuelve el dueño de la tarjeta,
+  conserva el duplicado como problema, guarda la fila corrupta con estado
+  corrupto y marca como sospechoso el uso de LP-04 después de su pérdida.
 
-Los parsers de las seis fuentes de evidencia, la validación de
+Los parsers de las otras cinco fuentes de evidencia, la validación de
 contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos
