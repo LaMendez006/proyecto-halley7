@@ -10,6 +10,7 @@ module CSV
   , preparar
   , problema
   , pad3
+  , pad6
   ) where
 
 import Data.Text (Text)
@@ -59,6 +60,12 @@ problema fuente linea tipo descripcion crudo severidad =
     }
 
 pad3 :: Int -> Text
-pad3 n =
+pad3 n = pad 3 n
+
+pad6 :: Int -> Text
+pad6 n = pad 6 n
+
+pad :: Int -> Int -> Text
+pad ancho n =
   let s = show n
-  in T.pack (replicate (max 0 (3 - length s)) '0' ++ s)
+  in T.pack (replicate (max 0 (ancho - length s)) '0' ++ s)

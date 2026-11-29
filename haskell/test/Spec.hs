@@ -19,6 +19,7 @@ import Persona
 import Referencia
 import Json
 import Codificacion
+import Parser.Tarjetas
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -46,6 +47,24 @@ estacionCSV = T.unlines
   , "P6,RAD,COM,no"
   , "P7,GEN,ALM,si"
   , "P8,ALM,EXT,si"
+  ]
+
+tarjetasCSV :: Text
+tarjetasCSV = T.unlines
+  [ "fecha_hora,tarjeta,puerta,desde,hacia,resultado"
+  , "2041-06-14T00:12:04,IV-07,P2,DOR,LAB-A,OK"
+  , "2041-06-14T00:30:41,IV-07,P3,LAB-A,LAB-B,OK"
+  , "2041-06-14T01:08:15,MR-03,P5,RAD,GEN,OK"
+  , "2041-06-14T01:20:33,IV-07,P4,LAB-B,GEN,OK"
+  , "2041-06-14T01:20:33,IV-07,P4,LAB-B,GEN,OK"
+  , "2041-06-14T01:35:02,MR-03,P5,GEN,RAD,OK"
+  , "2041-06-14T0#:4?:1?,AK-0?,P2,DO"
+  , "2041-06-14T01:39:47,LP-04,P7,GEN,ALM,OK"
+  , "2041-06-14T02:18:10,DV-02,P2,DOR,LAB-A,OK"
+  , "2041-06-14T02:22:36,DV-02,P3,LAB-A,LAB-B,OK"
+  , "2041-06-14T02:30:12,AK-05,P2,DOR,LAB-A,OK"
+  , "2041-06-14T02:40:05,DV-02,P4,LAB-B,GEN,DENEGADO"
+  , "2041-06-14T02:41:20,DV-02,P3,LAB-B,LAB-A,OK"
   ]
 
 eventoEjemplo :: Evento
@@ -78,6 +97,12 @@ problemaEjemplo = Problema
 campo :: Text -> Value -> Maybe Value
 campo k (Object o) = KM.lookup (Key.fromText k) o
 campo _ _ = Nothing
+
+eventoPorId :: Text -> [Evento] -> Maybe Evento
+eventoPorId eid = find ((== eid) . evId)
+
+problemaPorTipo :: TipoProblema -> [Problema] -> Maybe Problema
+problemaPorTipo tipo = find ((== tipo) . pTipo)
 
 main :: IO ()
 main = hspec $ do
@@ -203,6 +228,29 @@ main = hspec $ do
             "tarjeta,nombre,cargo,accesos\nJS-01,Tomás Okafor,Jefe,P2 P9"
       map pTipo problemas `shouldContain` [Corrupto]
       length personas `shouldBe` 1
+
+  describe "Parser.Tarjetas" $ do
+    let tabla = construirIdentidad personasBase
+        (problemas, eventos) = parseTarjetas tabla tarjetasCSV
+
+    it "lee 12 eventos y registra 3 problemas" $ do
+      length eventos `shouldBe` 12
+      map pTipo problemas `shouldMatchList`
+        [Duplicado, Corrupto, TarjetaSospechosa]
+
+    it "asocia la tarjeta IV-07 con Valcárcel" $
+      fmap evPersona (eventoPorId "tarj-000002" eventos) `shouldBe`
+        Just (Just (Conocida (PersonaId "valcarcel")))
+
+    it "procesa el tarjetas.csv real" $ do
+      bytes <- BS.readFile "../data/entrada/tarjetas.csv"
+      case decodificarUtf8 bytes of
+        Left errorDecodificacion ->
+          expectationFailure (T.unpack errorDecodificacion)
+        Right contenido -> do
+          let (ps, es) = parseTarjetas tabla contenido
+          length es `shouldBe` 12
+          length ps `shouldBe` 3
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do

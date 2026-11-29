@@ -20,6 +20,7 @@ library
                       Json
                       Codificacion
                       CSV
+                      Parser.Tarjetas
 
 executable halley-integrador
     import:           comun
