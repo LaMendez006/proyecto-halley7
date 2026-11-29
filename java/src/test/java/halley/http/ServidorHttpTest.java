@@ -1,7 +1,9 @@
 package halley.http;
 
 import halley.modelo.Lote;
+import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
+import halley.modelo.Snapshot;
 import halley.persistencia.Almacen;
 import halley.persistencia.AlmacenException;
 import org.junit.jupiter.api.AfterEach;
@@ -32,7 +34,8 @@ class ServidorHttpTest {
     /** Almacén falso: recuerda los lotes y puede simular errores. */
     static final class AlmacenFalso implements Almacen {
         final List<Lote> recibidos = Collections.synchronizedList(new ArrayList<>());
-        AlmacenException fallo;   // si no es null, guardar() lo lanza
+        final List<RegistroConsulta> consultas = Collections.synchronizedList(new ArrayList<>());
+        AlmacenException fallo;   // si no es null, guardar() y snapshot() lo lanzan
 
         @Override
         public ResultadoLote guardar(Lote lote) throws AlmacenException {
@@ -41,6 +44,27 @@ class ServidorHttpTest {
             }
             recibidos.add(lote);
             return new ResultadoLote(lote.eventos().size(), lote.problemas().size(), 0, 42);
+        }
+
+        /** Snapshot fijo de un evento, con la vista que se pidió. */
+        @Override
+        public Snapshot snapshot(String vista) throws AlmacenException {
+            return snapshot(7, vista);
+        }
+
+        @Override
+        public Snapshot snapshot(long version, String vista) throws AlmacenException {
+            if (fallo != null) {
+                throw fallo;
+            }
+            return new Snapshot(version, vista, 1, "[{\"id\":\"radi-000004\"}]");
+        }
+
+        /** Recuerda las consultas guardadas para poder revisarlas en las pruebas. */
+        @Override
+        public long guardarConsulta(RegistroConsulta registro) throws AlmacenException {
+            consultas.add(registro);
+            return 43;
         }
     }
 
@@ -81,15 +105,17 @@ class ServidorHttpTest {
                 HttpResponse.BodyHandlers.ofString());
     }
 
+    private HttpResponse<String> get(String ruta) throws Exception {
+        return cliente.send(HttpRequest.newBuilder(url(ruta)).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     // ------------------------------------------------------------------
     // GET /ping
     // ------------------------------------------------------------------
 
     @Test
     void pingRespondeOkEnJson() throws Exception {
-        HttpResponse<String> r = cliente.send(
-                HttpRequest.newBuilder(url("/ping")).GET().build(),
-                HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> r = get("/ping");
 
         assertEquals(200, r.statusCode());
         assertEquals("{\"servicio\":\"java\",\"ok\":true}", r.body());
@@ -145,10 +171,45 @@ class ServidorHttpTest {
     }
 
     @Test
-    void evidenciaRechazaGet() throws Exception {
+    void evidenciaRechazaPut() throws Exception {
         HttpResponse<String> r = cliente.send(
-                HttpRequest.newBuilder(url("/evidencia")).GET().build(),
+                HttpRequest.newBuilder(url("/evidencia")).PUT(HttpRequest.BodyPublishers.noBody()).build(),
                 HttpResponse.BodyHandlers.ofString());
         assertEquals(405, r.statusCode());
+    }
+
+    // ------------------------------------------------------------------
+    // GET /evidencia
+    // ------------------------------------------------------------------
+
+    @Test
+    void getEvidenciaDevuelveElSnapshotVigenteCorregidoPorDefecto() throws Exception {
+        HttpResponse<String> r = get("/evidencia");
+        assertEquals(200, r.statusCode());
+        assertEquals("{\"snapshot_version\":7,\"vista\":\"corregida\",\"cantidad\":1,"
+                + "\"evidencia\":[{\"id\":\"radi-000004\"}]}", r.body());
+    }
+
+    @Test
+    void getEvidenciaConSnapshotPasadoYVistaOriginal() throws Exception {
+        HttpResponse<String> r = get("/evidencia?vista=original&snapshot=3");
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().startsWith("{\"snapshot_version\":3,\"vista\":\"original\""));
+    }
+
+    @Test
+    void getEvidenciaConVistaInvalidaDa400() throws Exception {
+        assertEquals(400, get("/evidencia?vista=todas").statusCode());
+    }
+
+    @Test
+    void getEvidenciaConSnapshotNoNumericoDa400() throws Exception {
+        assertEquals(400, get("/evidencia?snapshot=abc").statusCode());
+    }
+
+    @Test
+    void getEvidenciaConBaseCaidaDa503() throws Exception {
+        almacen.fallo = new AlmacenException("Base de datos no disponible", false, null);
+        assertEquals(503, get("/evidencia").statusCode());
     }
 }

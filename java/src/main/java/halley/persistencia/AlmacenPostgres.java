@@ -1,11 +1,18 @@
 package halley.persistencia;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import halley.custodia.Canonico;
 import halley.custodia.LectorCanonico;
 import halley.custodia.Sha256;
 import halley.modelo.EventoEntrada;
 import halley.modelo.Lote;
 import halley.modelo.ProblemaEntrada;
+import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
+import halley.modelo.Snapshot;
 
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -14,7 +21,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-
+import java.util.LinkedHashSet;
 /**
  * Almacén de evidencia en PostgreSQL con cadena de hashes.
  *
@@ -45,6 +52,9 @@ public final class AlmacenPostgres implements Almacen {
     /** Código SQLSTATE de la clase 23: violación de restricción (CHECK, FK, NOT NULL...). */
     private static final String CLASE_RESTRICCION = "23";
 
+    /** Para convertir los eventos del snapshot a JSON. Seguro entre hilos. */
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final BaseDatos bd;
 
     public AlmacenPostgres(BaseDatos bd) {
@@ -73,6 +83,193 @@ public final class AlmacenPostgres implements Almacen {
                     datoInvalido, e);
         }
     }
+
+
+    /**
+     * Convierte un error de la base en AlmacenException, distinguiendo un
+     * dato rechazado (clases SQLSTATE 22 y 23: dato mal formado o
+     * restricción violada) de una base no disponible (cualquier otro).
+     */
+    private static AlmacenException convertir(SQLException e) {
+        String estado = e.getSQLState();
+        boolean datoInvalido = estado != null
+                && (estado.startsWith(CLASE_RESTRICCION) || estado.startsWith("22"));
+        return new AlmacenException(
+                datoInvalido ? "Dato rechazado por la base: " + e.getMessage()
+                             : "Base de datos no disponible: " + e.getMessage(),
+                datoInvalido, e);
+    }
+
+    // ------------------------------------------------------------------
+    // Consultas y respuestas
+    // ------------------------------------------------------------------
+
+    /**
+     * Guarda la consulta y la respuesta en UNA transacción, con el mismo
+     * candado de la cadena que usa guardar(): así sus eslabones quedan en
+     * orden aunque al mismo tiempo esté llegando evidencia.
+     */
+    @Override
+    public long guardarConsulta(RegistroConsulta c) throws AlmacenException {
+        try (Connection conn = bd.conectar()) {
+            conn.setAutoCommit(false);
+            try {
+                tomarCandado(conn);
+
+                try (PreparedStatement ps = conn.prepareStatement("""
+                        INSERT INTO consultas (id, investigador_id, pregunta, snapshot_version, vista)
+                        VALUES (?, ?, ?::jsonb, ?, ?)
+                        """)) {
+                    ps.setString(1, c.consultaId());
+                    ps.setString(2, c.investigador());
+                    ps.setString(3, c.preguntaJson());
+                    ps.setLong(4, c.snapshotVersion());
+                    ps.setString(5, c.vista());
+                    ps.executeUpdate();
+                }
+                encadenar(conn, "consultas", c.consultaId());
+
+                try (PreparedStatement ps = conn.prepareStatement("""
+                        INSERT INTO respuestas (id, consulta_id, resultado, razon, contenido)
+                        VALUES (?, ?, ?, ?, ?::jsonb)
+                        """)) {
+                    ps.setString(1, c.respuestaId());
+                    ps.setString(2, c.consultaId());
+                    ps.setString(3, c.resultado());
+                    ps.setString(4, c.razon());
+                    ps.setString(5, c.contenidoJson());
+                    ps.executeUpdate();
+                }
+                // Los vínculos van ANTES de encadenar la respuesta, porque
+                // forman parte de su contenido canónico (llave "_evidencia").
+                // LinkedHashSet quita ids repetidos sin cambiar el orden.
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO respuesta_evidencia (respuesta_id, evidencia_id) VALUES (?, ?)")) {
+                    for (String evId : new LinkedHashSet<>(c.evidencia())) {
+                        ps.setString(1, c.respuestaId());
+                        ps.setString(2, evId);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                long seq = encadenar(conn, "respuestas", c.respuestaId());
+
+                conn.commit();
+                return seq;
+            } catch (SQLException e) {
+                conn.rollback();   // ni la consulta ni la respuesta quedan a medias
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw convertir(e);
+        }
+    }
+    // ------------------------------------------------------------------
+    // Snapshots
+    // ------------------------------------------------------------------
+
+    @Override
+    public Snapshot snapshot(String vista) throws AlmacenException {
+        Snapshot.validarVista(vista);
+        try (Connection conn = bd.conectar()) {
+            // La versión y la evidencia se leen en UNA transacción REPEATABLE
+            // READ: PostgreSQL muestra una foto fija de la base, así que la
+            // evidencia leída corresponde exactamente a esa versión.
+            conn.setAutoCommit(false);
+            conn.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            conn.setReadOnly(true);
+            try {
+                long version;
+                try (PreparedStatement ps = conn.prepareStatement("SELECT coalesce(max(seq), 0) FROM cadena");
+                     ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    version = rs.getLong(1);
+                }
+                return cargarSnapshot(conn, version, vista);
+            } finally {
+                conn.rollback();   // solo se leyó
+            }
+        } catch (SQLException e) {
+            throw new AlmacenException("Base de datos no disponible: " + e.getMessage(), false, e);
+        }
+    }
+
+    @Override
+    public Snapshot snapshot(long version, String vista) throws AlmacenException {
+        Snapshot.validarVista(vista);
+        if (version < 0) {
+            throw new IllegalArgumentException("snapshot_version no puede ser negativo: " + version);
+        }
+        try (Connection conn = bd.conectar()) {
+            return cargarSnapshot(conn, version, vista);
+        } catch (SQLException e) {
+            throw new AlmacenException("Base de datos no disponible: " + e.getMessage(), false, e);
+        }
+    }
+
+    /**
+     * Lee la evidencia del snapshot con la función evidencia_snapshot de la
+     * base (que ya la devuelve ordenada por seq) y la convierte al formato
+     * del contrato con Prolog (docs/contrato_prolog.md, sección 2).
+     *
+     * <p>¿Por qué {@code seq <= version} basta para que un snapshot pasado no
+     * cambie nunca? Porque todas las inserciones toman el candado de la
+     * cadena ANTES de obtener su seq y lo sueltan al confirmar: los seq se
+     * confirman en orden, y ningún eslabón con un seq menor puede aparecer
+     * después.
+     */
+    private static Snapshot cargarSnapshot(Connection conn, long version, String vista) throws SQLException {
+        ArrayNode eventos = JSON.createArrayNode();
+        try (PreparedStatement ps = conn.prepareStatement("SELECT * FROM evidencia_snapshot(?, ?)")) {
+            ps.setLong(1, version);
+            ps.setString(2, vista);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    eventos.add(eventoJson(rs));
+                }
+            }
+        }
+        try {
+            return new Snapshot(version, vista, eventos.size(), JSON.writeValueAsString(eventos));
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("No se pudo escribir el snapshot como JSON", e);
+        }
+    }
+
+    /**
+     * Un evento con los nombres que usa el contrato con Prolog. Los campos
+     * se agregan siempre en el mismo orden, para que el JSON sea idéntico
+     * cada vez que se arma el mismo snapshot.
+     */
+    private static ObjectNode eventoJson(ResultSet rs) throws SQLException {
+        ObjectNode e = JSON.createObjectNode();
+        e.put("id", rs.getString("id"));
+        e.put("fuente", rs.getString("fuente_id"));
+        e.put("origen", rs.getString("origen"));
+        int linea = rs.getInt("linea");
+        if (rs.wasNull()) e.putNull("linea"); else e.put("linea", linea);
+        e.put("tipo", rs.getString("tipo"));
+        e.put("persona_id", rs.getString("persona_id"));
+        e.put("persona_texto", rs.getString("persona_texto"));
+        e.put("tarjeta", rs.getString("tarjeta_codigo"));
+        e.put("modulo", rs.getString("modulo_id"));
+        e.put("puerta", rs.getString("puerta_id"));
+        OffsetDateTime ts = rs.getObject("ts_utc", OffsetDateTime.class);
+        // Instant.toString() da ISO 8601 en UTC con Z: 2041-06-14T01:20:33Z
+        e.put("ts_utc", ts == null ? null : ts.toInstant().toString());
+        e.put("ts_precision", rs.getString("ts_precision"));
+        e.put("ts_margen_min", rs.getInt("ts_margen_min"));
+        e.put("ts_original", rs.getString("ts_original"));
+        e.put("estado", rs.getString("estado"));
+        e.set("datos", Canonico.leerJson(rs.getString("datos")));
+        e.put("crudo", rs.getString("crudo"));
+        e.put("corregido", rs.getBoolean("corregido"));
+        return e;
+    }
+
+    // ------------------------------------------------------------------
+    // Guardar
+    // ------------------------------------------------------------------
 
     private ResultadoLote guardarEnTransaccion(Connection conn, Lote lote) throws SQLException {
         tomarCandado(conn);

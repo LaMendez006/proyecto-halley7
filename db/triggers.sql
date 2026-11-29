@@ -83,6 +83,11 @@ GRANT SELECT, INSERT ON evidencia, problemas, problema_evidencia, correcciones,
                         consultas, respuestas, respuesta_evidencia, cadena
     TO :"app_user";
 
+
+-- Lectura de snapshots: la vista con las correcciones aplicadas y la
+-- función que arma la evidencia de un snapshot pasado.
+GRANT SELECT ON evidencia_corregida TO :"app_user";
+GRANT EXECUTE ON FUNCTION evidencia_snapshot(BIGINT, TEXT) TO :"app_user";
 -- Nota para Java: como el rol no tiene UPDATE, tampoco puede usar
 -- SELECT ... FOR UPDATE (PostgreSQL exige permiso de UPDATE para eso).
 -- Por eso, para que dos inserciones simultáneas no rompan la cadena,
