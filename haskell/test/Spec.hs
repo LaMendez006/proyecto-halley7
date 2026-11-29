@@ -242,6 +242,52 @@ main = hspec $ do
       fmap evPersona (eventoPorId "tarj-000002" eventos) `shouldBe`
         Just (Just (Conocida (PersonaId "valcarcel")))
 
+    it "no crea un evento para la línea duplicada" $ do
+      eventoPorId "tarj-000006" eventos `shouldBe` Nothing
+      fmap pEvidencia (problemaPorTipo Duplicado problemas) `shouldBe`
+        Just ["tarj-000005"]
+
+    it "conserva la fila corrupta como evento con estado corrupto" $ do
+      let encontrado = eventoPorId "tarj-000008" eventos
+      fmap evEstado encontrado `shouldBe` Just EstadoCorrupto
+      fmap evHora encontrado `shouldBe` Just HoraDesconocida
+      case encontrado of
+        Just e -> case evTipo e of
+          AccesoIlegible _ -> pure ()
+          otro -> expectationFailure ("tipo inesperado: " ++ show otro)
+        Nothing -> expectationFailure "no se guardó el evento corrupto"
+
+    it "marca LP-04 como sospechosa y cita su evento" $ do
+      let encontrado = eventoPorId "tarj-000009" eventos
+      fmap evEstado encontrado `shouldBe` Just EstadoSospechoso
+      fmap evPersona encontrado `shouldBe`
+        Just (Just (Conocida (PersonaId "petrov")))
+      fmap pEvidencia (problemaPorTipo TarjetaSospechosa problemas) `shouldBe`
+        Just ["tarj-000009"]
+
+    it "conserva el DENEGADO como evento válido" $ do
+      let encontrado = eventoPorId "tarj-000013" eventos
+      fmap evEstado encontrado `shouldBe` Just EstadoValido
+      case fmap evTipo encontrado of
+        Just (AccesoTarjeta _ _ _ _ Denegado) -> pure ()
+        otro -> expectationFailure ("tipo inesperado: " ++ show otro)
+
+    it "marca una tarjeta no catalogada como sospechosa" $ do
+      let (ps, es) = parseTarjetas tabla
+            "fecha_hora,tarjeta,puerta,desde,hacia,resultado\n\
+            \2041-06-14T03:00:00,ZZ-99,P2,DOR,LAB-A,OK"
+      map pTipo ps `shouldContain` [TarjetaSospechosa]
+      fmap evEstado (eventoPorId "tarj-000002" es) `shouldBe`
+        Just EstadoSospechoso
+
+    it "registra una hora corrupta sin inventar la hora" $ do
+      let (ps, es) = parseTarjetas tabla
+            "fecha_hora,tarjeta,puerta,desde,hacia,resultado\n\
+            \2041-06-14T0#:4?:1?,AK-05,P2,DOR,LAB-A,OK"
+      map pTipo ps `shouldContain` [Corrupto]
+      fmap evHora (eventoPorId "tarj-000002" es) `shouldBe`
+        Just HoraDesconocida
+
     it "procesa el tarjetas.csv real" $ do
       bytes <- BS.readFile "../data/entrada/tarjetas.csv"
       case decodificarUtf8 bytes of
