@@ -10,6 +10,7 @@ import halley.custodia.Sha256;
 import halley.modelo.EventoEntrada;
 import halley.modelo.Lote;
 import halley.modelo.ProblemaEntrada;
+import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 
@@ -20,7 +21,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-
+import java.util.LinkedHashSet;
 /**
  * Almacén de evidencia en PostgreSQL con cadena de hashes.
  *
@@ -83,6 +84,86 @@ public final class AlmacenPostgres implements Almacen {
         }
     }
 
+
+    /**
+     * Convierte un error de la base en AlmacenException, distinguiendo un
+     * dato rechazado (clases SQLSTATE 22 y 23: dato mal formado o
+     * restricción violada) de una base no disponible (cualquier otro).
+     */
+    private static AlmacenException convertir(SQLException e) {
+        String estado = e.getSQLState();
+        boolean datoInvalido = estado != null
+                && (estado.startsWith(CLASE_RESTRICCION) || estado.startsWith("22"));
+        return new AlmacenException(
+                datoInvalido ? "Dato rechazado por la base: " + e.getMessage()
+                             : "Base de datos no disponible: " + e.getMessage(),
+                datoInvalido, e);
+    }
+
+    // ------------------------------------------------------------------
+    // Consultas y respuestas
+    // ------------------------------------------------------------------
+
+    /**
+     * Guarda la consulta y la respuesta en UNA transacción, con el mismo
+     * candado de la cadena que usa guardar(): así sus eslabones quedan en
+     * orden aunque al mismo tiempo esté llegando evidencia.
+     */
+    @Override
+    public long guardarConsulta(RegistroConsulta c) throws AlmacenException {
+        try (Connection conn = bd.conectar()) {
+            conn.setAutoCommit(false);
+            try {
+                tomarCandado(conn);
+
+                try (PreparedStatement ps = conn.prepareStatement("""
+                        INSERT INTO consultas (id, investigador_id, pregunta, snapshot_version, vista)
+                        VALUES (?, ?, ?::jsonb, ?, ?)
+                        """)) {
+                    ps.setString(1, c.consultaId());
+                    ps.setString(2, c.investigador());
+                    ps.setString(3, c.preguntaJson());
+                    ps.setLong(4, c.snapshotVersion());
+                    ps.setString(5, c.vista());
+                    ps.executeUpdate();
+                }
+                encadenar(conn, "consultas", c.consultaId());
+
+                try (PreparedStatement ps = conn.prepareStatement("""
+                        INSERT INTO respuestas (id, consulta_id, resultado, razon, contenido)
+                        VALUES (?, ?, ?, ?, ?::jsonb)
+                        """)) {
+                    ps.setString(1, c.respuestaId());
+                    ps.setString(2, c.consultaId());
+                    ps.setString(3, c.resultado());
+                    ps.setString(4, c.razon());
+                    ps.setString(5, c.contenidoJson());
+                    ps.executeUpdate();
+                }
+                // Los vínculos van ANTES de encadenar la respuesta, porque
+                // forman parte de su contenido canónico (llave "_evidencia").
+                // LinkedHashSet quita ids repetidos sin cambiar el orden.
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO respuesta_evidencia (respuesta_id, evidencia_id) VALUES (?, ?)")) {
+                    for (String evId : new LinkedHashSet<>(c.evidencia())) {
+                        ps.setString(1, c.respuestaId());
+                        ps.setString(2, evId);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                long seq = encadenar(conn, "respuestas", c.respuestaId());
+
+                conn.commit();
+                return seq;
+            } catch (SQLException e) {
+                conn.rollback();   // ni la consulta ni la respuesta quedan a medias
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw convertir(e);
+        }
+    }
     // ------------------------------------------------------------------
     // Snapshots
     // ------------------------------------------------------------------

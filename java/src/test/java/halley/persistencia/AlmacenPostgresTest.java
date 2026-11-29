@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import halley.custodia.LectorCanonico;
 import halley.custodia.Sha256;
 import halley.modelo.Lote;
+import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 import org.junit.jupiter.api.BeforeAll;
@@ -13,6 +14,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.Statement;
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -23,15 +25,15 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Pruebas CONTRA UNA BASE REAL. Solo corren si existe la variable
- * HALLEY_TEST_DB=1; si no, JUnit las marca como omitidas (no fallan).
+ * HALLEY_TEST_DB=1; si no, JUnit las omite (no fallan).
  *
  * <p>Usan la base indicada en las variables HALLEY_DB_* y escriben en
  * ella, así que deben apuntar a una base de PRUEBAS, nunca a la real:
  * <pre>
- *   cp config/halley.env.example config/halley-test.env   # HALLEY_DB_NAME=halley7_test
+ *   cp config/halley.env config/halley-test.env   # HALLEY_DB_NAME=halley7_test
  *   HALLEY_ENV_FILE=config/halley-test.env ./scripts/setup_db.sh
- *   set -a; source config/halley-test.env; set +a
- *   HALLEY_TEST_DB=1 mvn test
+ *   set -a; source <(tr -d '\r' < config/halley-test.env); set +a
+ *   cd java && HALLEY_TEST_DB=1 mvn package
  * </pre>
  * Como las tablas no admiten DELETE, cada ejecución usa ids nuevos
  * (con un sufijo aleatorio) para no chocar con las anteriores.
@@ -174,5 +176,60 @@ class AlmacenPostgresTest {
     @Test
     void unaVistaInvalidaSeRechaza() {
         assertThrows(IllegalArgumentException.class, () -> almacen.snapshot("todas"));
+    }
+
+    /**
+     * La consulta y la respuesta quedan cada una con su eslabón, la
+     * respuesta con sus vínculos a la evidencia, y el hash guardado coincide
+     * con el recalculado desde la fila (incluye la evidencia citada).
+     */
+    @Test
+    void guardarConsultaEncadenaConsultaYRespuesta() throws Exception {
+        String s = sufijo();
+        almacen.guardar(lote("""
+                {"eventos":[{"id":"t-%s","fuente":"tarjetas","tipo":"acceso_tarjeta","tarjeta":"LP-04",
+                  "ts_utc":"2041-06-14T01:39:47Z","estado":"sospechoso","crudo":"x"}]}
+                """.formatted(s)));
+        Snapshot snap = almacen.snapshot("corregida");
+
+        String contenido = "{\"resultado\":\"posible\",\"evidencia\":[\"t-" + s + "\"],"
+                + "\"razon\":\"prueba\",\"snapshot_version\":" + snap.version()
+                + ",\"origen_evidencia\":\"peticion\"}";
+        long seq = almacen.guardarConsulta(new RegistroConsulta("cons-" + s, "resp-" + s, "ana",
+                "{\"pregunta\":\"quien_pudo_usar_tarjeta\",\"tarjeta\":\"LP-04\"}",
+                snap.version(), "corregida", "posible", "prueba", List.of("t-" + s, "t-" + s), contenido));
+        assertTrue(seq > snap.version(), "los eslabones de la consulta van después del snapshot");
+
+        try (Connection conn = bd.conectar();
+             PreparedStatement ps = conn.prepareStatement(
+                     "SELECT tabla, registro_id, hash_anterior, hash FROM cadena WHERE registro_id IN (?, ?) ORDER BY seq")) {
+            ps.setString(1, "cons-" + s);
+            ps.setString(2, "resp-" + s);
+            try (ResultSet rs = ps.executeQuery()) {
+                assertTrue(rs.next());
+                assertEquals("consultas", rs.getString(1));
+                assertTrue(rs.next());
+                assertEquals("respuestas", rs.getString(1));
+                String canonico = LectorCanonico.leer(conn, "respuestas", "resp-" + s).orElseThrow();
+                assertTrue(canonico.contains("\"_evidencia\":[\"t-" + s + "\"]"), "el id repetido se guarda una vez");
+                assertEquals(rs.getString(4), Sha256.eslabon(rs.getString(3), canonico));
+            }
+        }
+    }
+
+    @Test
+    void unaRespuestaQueCitaEvidenciaInexistenteNoSeGuarda() throws Exception {
+        String s = sufijo();
+        AlmacenException ex = assertThrows(AlmacenException.class, () -> almacen.guardarConsulta(
+                new RegistroConsulta("cons-" + s, "resp-" + s, "ana", "{\"pregunta\":\"x\"}", 0, "original",
+                        "posible", "r", List.of("no-existe-" + s), "{\"resultado\":\"posible\"}")));
+        assertTrue(ex.esDatoInvalido());
+
+        // Por la transacción, tampoco quedó la consulta.
+        try (Connection conn = bd.conectar(); Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT count(*) FROM consultas WHERE id = 'cons-" + s + "'")) {
+            rs.next();
+            assertEquals(0, rs.getInt(1));
+        }
     }
 }

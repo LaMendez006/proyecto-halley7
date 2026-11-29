@@ -1,6 +1,7 @@
 package halley.http;
 
 import halley.modelo.Lote;
+import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 import halley.persistencia.Almacen;
@@ -33,6 +34,7 @@ class ServidorHttpTest {
     /** Almacén falso: recuerda los lotes y puede simular errores. */
     static final class AlmacenFalso implements Almacen {
         final List<Lote> recibidos = Collections.synchronizedList(new ArrayList<>());
+        final List<RegistroConsulta> consultas = Collections.synchronizedList(new ArrayList<>());
         AlmacenException fallo;   // si no es null, guardar() y snapshot() lo lanzan
 
         @Override
@@ -56,6 +58,13 @@ class ServidorHttpTest {
                 throw fallo;
             }
             return new Snapshot(version, vista, 1, "[{\"id\":\"radi-000004\"}]");
+        }
+
+        /** Recuerda las consultas guardadas para poder revisarlas en las pruebas. */
+        @Override
+        public long guardarConsulta(RegistroConsulta registro) throws AlmacenException {
+            consultas.add(registro);
+            return 43;
         }
     }
 

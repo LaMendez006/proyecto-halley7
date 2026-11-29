@@ -1,6 +1,7 @@
 package halley.persistencia;
 
 import halley.modelo.Lote;
+import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 
@@ -40,4 +41,15 @@ public interface Almacen {
      * más datos o correcciones. Sirve para reconstruir respuestas pasadas.
      */
     Snapshot snapshot(long version, String vista) throws AlmacenException;
+
+    /**
+     * Guarda una consulta y su respuesta en una sola transacción, cada una
+     * con su eslabón en la cadena de hashes, más los vínculos con la
+     * evidencia que cita la respuesta.
+     *
+     * @return seq del último eslabón (el de la respuesta)
+     * @throws AlmacenException si la base rechaza el registro (por ejemplo,
+     *         la respuesta cita evidencia que no existe) o no está disponible
+     */
+    long guardarConsulta(RegistroConsulta registro) throws AlmacenException;
 }
