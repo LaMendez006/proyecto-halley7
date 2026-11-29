@@ -18,6 +18,9 @@
 :- dir_tests(D), atom_concat(D, '/estacion.pl', F), use_module(F).
 :- dir_tests(D), atom_concat(D, '/evidencia.pl', F), use_module(F).
 :- dir_tests(D), atom_concat(D, '/reglas.pl', F), use_module(F).
+:- dir_tests(D), atom_concat(D, '/servidor.pl', F), use_module(F).
+:- use_module(library(http/http_open)).
+:- use_module(library(http/http_client)).
 
 %  Snapshot de ejemplo (evidencia_ejemplo.json) para las pruebas.
 snap_ejemplo(S) :-
@@ -293,3 +296,54 @@ test(tarjeta_sin_uso) :-
     preg(quien_pudo_usar_tarjeta('JS-01', "01:00"), no_se_puede_saber, [], []).
 
 :- end_tests(reglas).
+
+/* -------------------------------------------------------------------
+   Parte 4: servidor.pl
+   ------------------------------------------------------------------- */
+:- begin_tests(servidor).
+
+json(Texto, Dict) :- atom_json_dict(Texto, Dict, [value_string_as(string)]).
+
+%  Sin red: atender/3 con la evidencia dentro de la petición.
+test(evidencia_en_la_peticion) :-
+    json('{"pregunta":"quien_pudo_estar","modulo":"ALM","desde":"03:00","hasta":"03:00",
+           "snapshot_version":7,
+           "evidencia":[{"id":"v-1","fuente":"vivo","tipo":"conteo_personas","modulo":"ALM",
+                         "personas":0,"ts_utc":"2041-06-14T03:00:00Z","estado":"valido"}]}', E),
+    atender(E, S, 200),
+    S.resultado == imposible, S.evidencia == ['v-1'],
+    S.snapshot_version == 7, S.origen_evidencia == peticion.
+
+test(faltan_campos_igual_responde) :-
+    json('{"pregunta":"quien_pudo_estar","modulo":"ALM","evidencia":[]}', E),
+    atender(E, S, 200),
+    S.resultado == no_se_puede_saber.
+
+test(recorrido_desde_json) :-
+    snap_json(Evs),
+    json('{"pregunta":"recorrido_posible","persona":"valcarcel",
+           "paradas":[{"modulo":"GEN","hora":"01:00"},{"modulo":"ALM","hora":"01:10"}]}', E0),
+    E = E0.put(evidencia, Evs),
+    atender(E, S, 200),
+    S.resultado == imposible.
+
+snap_json(Evs) :-
+    dir_tests(D), atom_concat(D, '/evidencia_ejemplo.json', F),
+    setup_call_cleanup(open(F, read, In, [encoding(utf8)]),
+                       json_read_dict(In, J, [value_string_as(string)]), close(In)),
+    Evs = J.evidencia.
+
+%  Con red: se levanta en un puerto de prueba y se consulta por HTTP.
+test(http_ping_y_preguntar, [setup(iniciar(18082)), cleanup(detener(18082))]) :-
+    http_open('http://localhost:18082/ping', In, []),
+    json_read_dict(In, P, []), close(In),
+    P.ok == true,
+    snap_json(Evs),
+    atom_json_dict(Cuerpo, _{pregunta: "quien_pudo_usar_tarjeta", tarjeta: "LP-04",
+                             hora: "01:39:47", evidencia: Evs}, []),
+    http_post('http://localhost:18082/preguntar',
+              atom('application/json', Cuerpo), R, [json_object(dict)]),
+    R.resultado == "posible",
+    memberchk("bita-000002", R.evidencia).
+
+:- end_tests(servidor).
