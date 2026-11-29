@@ -1,6 +1,8 @@
 package halley;
 
 import halley.http.ServidorHttp;
+import halley.persistencia.AlmacenPostgres;
+import halley.persistencia.BaseDatos;
 
 /**
  * Punto de entrada del servidor central de Halley-7.
@@ -19,7 +21,14 @@ public final class App {
     public static void main(String[] args) throws Exception {
         Configuracion config = Configuracion.desdeEntorno();
 
-        ServidorHttp servidor = new ServidorHttp(config.puertoHttp(), config.hilos());
+        // La base de datos se configura con las variables HALLEY_DB_*.
+        // No se conecta aquí: cada petición abre su conexión. Así el
+        // servidor arranca aunque PostgreSQL tarde, y se recupera solo si
+        // la base se reinicia (prueba de robustez de la Fase 9).
+        BaseDatos bd = BaseDatos.desdeEntorno();
+        System.out.println("Base de datos: " + bd.url());
+
+        ServidorHttp servidor = new ServidorHttp(config.puertoHttp(), config.hilos(), new AlmacenPostgres(bd));
         servidor.iniciar();
         System.out.printf("Halley-7 Java escuchando en http://localhost:%d (%d hilos)%n",
                 servidor.puerto(), config.hilos());

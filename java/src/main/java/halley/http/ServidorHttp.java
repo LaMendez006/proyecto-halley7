@@ -1,9 +1,18 @@
 package halley.http;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import halley.modelo.Lote;
+import halley.modelo.ResultadoLote;
+import halley.persistencia.Almacen;
+import halley.persistencia.AlmacenException;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
@@ -16,8 +25,11 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>Usa {@code com.sun.net.httpserver}, que viene incluido en el JDK: no
  * hace falta ninguna librería externa. Cada ruta ("contexto") se asocia a
- * un manejador; por ahora solo existe {@code GET /ping}. En los siguientes
- * commits se agregan /evidencia, /integridad, /correcciones, etc.
+ * un manejador:
+ * <ul>
+ *   <li>{@code GET /ping}: comprobar que el servidor está vivo.</li>
+ *   <li>{@code POST /evidencia}: recibir eventos y problemas (Haskell, Julia).</li>
+ * </ul>
  *
  * <p><b>Concurrencia (C4):</b> las peticiones las atiende un pool fijo de
  * hilos. Así varios investigadores pueden consultar al mismo tiempo sin
@@ -26,16 +38,26 @@ import java.util.concurrent.TimeUnit;
  */
 public final class ServidorHttp {
 
+    /** Tamaño máximo aceptado para el cuerpo de una petición (10 MB). */
+    private static final int MAX_CUERPO = 10 * 1024 * 1024;
+
+    /** Lector/escritor JSON. Se comparte entre hilos: es seguro una vez configurado. */
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final HttpServer servidor;
     private final ExecutorService hilos;
+    private final Almacen almacen;
 
     /**
      * Crea el servidor (todavía no lo arranca).
      *
      * @param puerto puerto TCP; con 0 el sistema elige uno libre (útil en pruebas)
      * @param cantidadHilos tamaño del pool de hilos
+     * @param almacen dónde se guarda la evidencia (PostgreSQL en producción,
+     *                uno falso en memoria en las pruebas)
      */
-    public ServidorHttp(int puerto, int cantidadHilos) throws IOException {
+    public ServidorHttp(int puerto, int cantidadHilos, Almacen almacen) throws IOException {
+        this.almacen = almacen;
         // El 0 del segundo argumento deja el tamaño de la cola de
         // conexiones pendientes en el valor por defecto del sistema.
         this.servidor = HttpServer.create(new InetSocketAddress(puerto), 0);
@@ -44,6 +66,7 @@ public final class ServidorHttp {
 
         // Rutas disponibles.
         servidor.createContext("/ping", this::ping);
+        servidor.createContext("/evidencia", this::evidencia);
     }
 
     /** Empieza a aceptar peticiones. */
@@ -84,15 +107,87 @@ public final class ServidorHttp {
      */
     private void ping(HttpExchange ex) throws IOException {
         if (!"GET".equals(ex.getRequestMethod())) {
-            responderJson(ex, 405, "{\"error\":\"metodo no permitido\"}");
+            responderError(ex, 405, "metodo no permitido; use GET");
             return;
         }
         responderJson(ex, 200, "{\"servicio\":\"java\",\"ok\":true}");
     }
 
+    /**
+     * POST /evidencia: recibe un lote {"eventos":[...], "problemas":[...]}
+     * y lo guarda con su cadena de hashes. Respuestas:
+     * <ul>
+     *   <li>200: guardado. Trae cuántos registros eran nuevos y cuántos ya
+     *       existían (un reintento no duplica nada).</li>
+     *   <li>400: el JSON está mal o la base rechazó un dato. No sirve
+     *       reintentar igual; hay que corregir el envío.</li>
+     *   <li>503: la base no está disponible. El cliente debe reintentar.</li>
+     * </ul>
+     * Julia solo marca una lectura como confirmada si recibe 200.
+     */
+    private void evidencia(HttpExchange ex) throws IOException {
+        if (!"POST".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use POST");
+            return;
+        }
+
+        // 1. Leer y convertir el JSON (errores de forma -> 400).
+        Lote lote;
+        try {
+            lote = Lote.desdeJson(leerJson(ex));
+        } catch (IllegalArgumentException | JsonProcessingException e) {
+            responderError(ex, 400, e.getMessage());
+            return;
+        }
+
+        // 2. Guardar (dato rechazado -> 400; base caída -> 503).
+        try {
+            ResultadoLote r = almacen.guardar(lote);
+            ObjectNode cuerpo = JSON.createObjectNode();
+            cuerpo.put("ok", true);
+            cuerpo.put("eventos_nuevos", r.eventosNuevos());
+            cuerpo.put("problemas_nuevos", r.problemasNuevos());
+            cuerpo.put("ya_existian", r.yaExistian());
+            cuerpo.put("ultimo_seq", r.ultimoSeqCadena());
+            responderJson(ex, 200, cuerpo.toString());
+        } catch (AlmacenException e) {
+            // El detalle completo va al log del servidor; al cliente, el mensaje.
+            System.err.println("POST /evidencia: " + e.getMessage());
+            responderError(ex, e.esDatoInvalido() ? 400 : 503, e.getMessage());
+        }
+    }
+
     // ------------------------------------------------------------------
     // Utilidades
     // ------------------------------------------------------------------
+
+    /**
+     * Lee el cuerpo de la petición como JSON, con un límite de tamaño para
+     * que un envío gigante no agote la memoria del servidor.
+     */
+    private static JsonNode leerJson(HttpExchange ex) throws IOException {
+        try (InputStream in = ex.getRequestBody()) {
+            byte[] datos = in.readNBytes(MAX_CUERPO + 1);
+            if (datos.length > MAX_CUERPO) {
+                throw new IllegalArgumentException("el cuerpo supera " + MAX_CUERPO + " bytes");
+            }
+            if (datos.length == 0) {
+                throw new IllegalArgumentException("el cuerpo está vacío");
+            }
+            return JSON.readTree(datos);
+        }
+    }
+
+    /**
+     * Responde {"ok":false,"error":"..."}. Se arma con Jackson (y no
+     * pegando textos) para que comillas o tildes del mensaje queden bien escapadas.
+     */
+    static void responderError(HttpExchange ex, int codigo, String mensaje) throws IOException {
+        ObjectNode cuerpo = JSON.createObjectNode();
+        cuerpo.put("ok", false);
+        cuerpo.put("error", mensaje);
+        responderJson(ex, codigo, cuerpo.toString());
+    }
 
     /**
      * Envía una respuesta JSON con el código HTTP indicado.
