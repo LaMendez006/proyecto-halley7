@@ -1,11 +1,15 @@
 package halley.http;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import halley.modelo.Lote;
 import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 import halley.persistencia.Almacen;
 import halley.persistencia.AlmacenException;
+import halley.razonador.Razonador;
+import halley.razonador.RazonadorException;
+import halley.razonador.RespuestaRazonador;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,13 +29,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * Pruebas del servidor HTTP: se levanta un servidor real en un puerto libre
  * (puerto 0) y se le hacen peticiones con el cliente HTTP del JDK.
  *
- * <p>No usan PostgreSQL: el servidor recibe un ALMACÉN FALSO que guarda en
- * una lista y que se puede programar para fallar. Esto es posible porque
- * el servidor depende de la interfaz Almacen, no de AlmacenPostgres.
+ * <p>No usan PostgreSQL ni Prolog: el servidor recibe un ALMACÉN FALSO y un
+ * RAZONADOR FALSO, que se pueden programar para fallar. Esto es posible
+ * porque el servidor depende de las interfaces Almacen y Razonador.
  */
 class ServidorHttpTest {
 
-    /** Almacén falso: recuerda los lotes y puede simular errores. */
+    /** Almacén falso: recuerda los lotes y las consultas, y puede simular errores. */
     static final class AlmacenFalso implements Almacen {
         final List<Lote> recibidos = Collections.synchronizedList(new ArrayList<>());
         final List<RegistroConsulta> consultas = Collections.synchronizedList(new ArrayList<>());
@@ -68,6 +72,21 @@ class ServidorHttpTest {
         }
     }
 
+    /** Razonador falso: responde siempre lo mismo, o falla si se le programa. */
+    static final class RazonadorFalso implements Razonador {
+        RazonadorException fallo;
+
+        @Override
+        public RespuestaRazonador preguntar(JsonNode pregunta, Snapshot s) throws RazonadorException {
+            if (fallo != null) {
+                throw fallo;
+            }
+            String json = "{\"resultado\":\"posible\",\"evidencia\":[\"radi-000004\"],\"razon\":\"r\","
+                    + "\"snapshot_version\":" + s.version() + ",\"origen_evidencia\":\"peticion\"}";
+            return new RespuestaRazonador("posible", "r", List.of("radi-000004"), json);
+        }
+    }
+
     private static final String EVENTO_OK = """
             {"eventos":[{"id":"radi-000004","fuente":"radio","tipo":"mensaje_radio",
               "persona_id":"petrov","ts_utc":"2041-06-14T01:47:00Z","estado":"valido",
@@ -77,12 +96,14 @@ class ServidorHttpTest {
 
     private ServidorHttp servidor;
     private AlmacenFalso almacen;
+    private RazonadorFalso razonador;
     private final HttpClient cliente = HttpClient.newHttpClient();
 
     @BeforeEach
     void arrancar() throws Exception {
         almacen = new AlmacenFalso();
-        servidor = new ServidorHttp(0, 2, almacen);   // puerto 0: el sistema elige uno libre
+        razonador = new RazonadorFalso();
+        servidor = new ServidorHttp(0, 2, almacen, razonador);   // puerto 0: el sistema elige uno libre
         servidor.iniciar();
     }
 
@@ -211,5 +232,50 @@ class ServidorHttpTest {
     void getEvidenciaConBaseCaidaDa503() throws Exception {
         almacen.fallo = new AlmacenException("Base de datos no disponible", false, null);
         assertEquals(503, get("/evidencia").statusCode());
+    }
+
+    // ------------------------------------------------------------------
+    // POST /consultas
+    // ------------------------------------------------------------------
+
+    private static final String CONSULTA = """
+            {"investigador":"ana",
+             "pregunta":{"pregunta":"quien_pudo_usar_tarjeta","tarjeta":"LP-04","hora":"01:39:47"}}
+            """;
+
+    @Test
+    void consultaDevuelveLaRespuestaDePrologYLaGuarda() throws Exception {
+        HttpResponse<String> r = post("/consultas", CONSULTA);
+
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().startsWith("{\"consulta_id\":\"cons-"));
+        assertTrue(r.body().contains("\"investigador\":\"ana\",\"snapshot_version\":7,\"vista\":\"corregida\""));
+        assertTrue(r.body().contains("\"respuesta\":{\"resultado\":\"posible\""));
+        assertEquals(1, almacen.consultas.size());
+        assertEquals(7, almacen.consultas.get(0).snapshotVersion());
+    }
+
+    @Test
+    void consultaSinInvestigadorDa400() throws Exception {
+        assertEquals(400, post("/consultas", "{\"pregunta\":{\"pregunta\":\"x\"}}").statusCode());
+        assertTrue(almacen.consultas.isEmpty());
+    }
+
+    @Test
+    void consultaConPrologCaidoDa503YNoGuarda() throws Exception {
+        razonador.fallo = new RazonadorException("Prolog no disponible", true, null);
+        assertEquals(503, post("/consultas", CONSULTA).statusCode());
+        assertTrue(almacen.consultas.isEmpty());
+    }
+
+    @Test
+    void consultaConRespuestaInvalidaDePrologDa502() throws Exception {
+        razonador.fallo = new RazonadorException("Resultado no válido", false, null);
+        assertEquals(502, post("/consultas", CONSULTA).statusCode());
+    }
+
+    @Test
+    void consultasRechazaGet() throws Exception {
+        assertEquals(405, get("/consultas").statusCode());
     }
 }
