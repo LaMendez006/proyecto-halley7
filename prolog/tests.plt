@@ -17,6 +17,7 @@
 
 :- dir_tests(D), atom_concat(D, '/estacion.pl', F), use_module(F).
 :- dir_tests(D), atom_concat(D, '/evidencia.pl', F), use_module(F).
+:- dir_tests(D), atom_concat(D, '/reglas.pl', F), use_module(F).
 
 %  Snapshot de ejemplo (evidencia_ejemplo.json) para las pruebas.
 snap_ejemplo(S) :-
@@ -175,3 +176,120 @@ test(desde_lista_json) :-
     json_a_snapshot(L, snapshot(0, [ev('x-1', vivo, lectura_temperatura, nadie, en('ALM'), t(10800, 0), valido, [])])).
 
 :- end_tests(evidencia).
+
+/* -------------------------------------------------------------------
+   Parte 3: reglas.pl
+   ------------------------------------------------------------------- */
+:- begin_tests(reglas).
+
+preg(Q, R, Ids, Detalle) :-
+    snap_ejemplo(S), responder(S, Q, resp(R, Ids, _, Detalle)).
+
+det_de(Clave, Detalle, R) :- memberchk(det(Clave, R, _, _), Detalle).
+
+%  La ventana se deduce de energía: 01:40 a 02:15 (no de la radio).
+test(ventana_apagon) :-
+    snap_ejemplo(S),
+    ventana_sin_datos(S, 6000, 8100, ['ener-000002', 'ener-000003']).
+
+%  El anillo tiene ciclo: la búsqueda termina y da un número finito
+%  de caminos (dos sentidos del anillo para COM -> GEN).
+test(termina_con_ciclos) :-
+    findall(C, camino('COM', 'GEN', [], si, C), Cs),
+    length(Cs, 2).
+
+test(tiempo_minimo_anillo) :-
+    tiempo_minimo('COM', 'GEN', [], si, 240).        % COM-RAD-GEN
+
+test(sin_acceso_no_hay_camino, [fail]) :-
+    tiempo_minimo('GEN', 'ALM', ['IV-07'], no, _).   % Valcárcel sin P7, con luz
+
+test(apagon_desbloquea_puertas) :-
+    tiempo_minimo('GEN', 'ALM', ['IV-07'], si, 120).
+
+test(palanca_p8_sin_tarjeta) :-
+    tiempo_minimo('ALM', 'EXT', [], no, 120).
+
+%  Petrov reportó la tarjeta perdida el 12/06: el 14/06 no la tiene.
+test(petrov_sin_tarjeta) :-
+    snap_ejemplo(S), llaves(S, petrov, 3600, []), llaves(S, ruiz, 3600, ['MR-03']).
+
+%  Las cinco posiciones de Valcárcel salen de evidencia usable (el
+%  duplicado tarj-000006 no cuenta).
+test(posiciones_valcarcel) :-
+    snap_ejemplo(S), posiciones(S, valcarcel, Ps),
+    findall(Id, member(p(_, _, _, Id), Ps), Ids),
+    Ids == ['tarj-000002', 'tarj-000003', 'tarj-000005', 'radio-000009'].
+
+%  1) Presencia contó 0 en ALM a la 01:30: imposible para todos.
+test(presencia_cero_imposible) :-
+    preg(quien_pudo_estar('ALM', "01:30", "01:30"), imposible, ['pres-000008'], _).
+
+%  2) ALM entre 01:50 y 02:00 cae en el apagón: no se puede saber.
+test(apagon_no_se_puede_saber) :-
+    preg(quien_pudo_estar('ALM', "01:50", "02:00"), no_se_puede_saber, Ids, D),
+    memberchk('ener-000002', Ids),
+    det_de(valcarcel, D, no_se_puede_saber).
+
+%  3) Valcárcel en LAB-B a las 00:40: posible (entre 00:30 y 01:20);
+%     Petrov imposible (sin tarjeta no cruza P4 ni P3, y hay luz).
+test(posible_entre_posiciones) :-
+    preg(quien_pudo_estar('LAB-B', "00:40", "00:40"), posible, _, D),
+    det_de(valcarcel, D, posible),
+    det_de(petrov, D, imposible).
+
+%  4) Evidencia directa.
+test(evidencia_directa) :-
+    preg(quien_pudo_estar('GEN', "01:20", "01:21"), posible, Ids, D),
+    memberchk('tarj-000005', Ids), det_de(valcarcel, D, posible).
+
+%  5) Dónde pudo estar Irene a las 02:20: presencia descarta LAB-B, GEN
+%     y ALM; EXT (sin sensor) queda abierto.
+test(donde_irene_0220) :-
+    preg(donde_pudo_estar("Irene", "02:20"), no_se_puede_saber, _, D),
+    det_de('GEN', D, imposible), det_de('ALM', D, imposible),
+    det_de('LAB-B', D, imposible), det_de('EXT', D, no_se_puede_saber).
+
+%  6) Recorrido GEN -> ALM con luz: imposible (Valcárcel sin P7).
+test(recorrido_sin_acceso) :-
+    preg(recorrido_posible(valcarcel, [parada('GEN', "01:00"), parada('ALM', "01:10")]),
+         imposible, _, _).
+
+%  7) El mismo recorrido durante el apagón, hasta el exterior: posible.
+test(recorrido_en_apagon) :-
+    preg(recorrido_posible(valcarcel, [parada('GEN', "01:41"), parada('ALM', "01:50"),
+                                       parada('EXT', "01:55")]), posible, _, _).
+
+%  8) Tramo demasiado corto.
+test(recorrido_sin_tiempo) :-
+    preg(recorrido_posible(ruiz, [parada('RAD', "01:35:02"), parada('LAB-A', "01:36")]),
+         imposible, _, _).
+
+%  9) LP-04 a las 01:39:47: la tarjeta estaba perdida; Petrov posible
+%     solo si la recuperó, y se cita la bitácora del 12/06.
+test(tarjeta_perdida) :-
+    preg(quien_pudo_usar_tarjeta('LP-04', "01:39:47"), posible, Ids, D),
+    memberchk('bita-000002', Ids), memberchk('tarj-000009', Ids),
+    det_de(petrov, D, posible).
+
+%  10) Tarjeta no perdida: el dueño es posible; los demás, como mucho,
+%      no se puede saber (nunca "posible" sin evidencia).
+test(tarjeta_normal) :-
+    preg(quien_pudo_usar_tarjeta('IV-07', "01:20:33"), posible, _, D),
+    det_de(valcarcel, D, posible),
+    \+ ( member(det(X, posible, _, _), D), X \== valcarcel ).
+
+%  11) "doc" es ambiguo: se responde por cada candidato.
+test(alias_ambiguo) :-
+    preg(donde_pudo_estar("doc", "01:00"), no_se_puede_saber, _, D),
+    length(D, 2), det_de(vidal, D, _), det_de(valcarcel, D, _).
+
+%  12) Ninguna pregunta deja al sistema sin responder.
+test(pregunta_desconocida) :-
+    preg(cualquier_cosa(1), no_se_puede_saber, [], []).
+test(persona_desconocida) :-
+    preg(donde_pudo_estar("Fulano", "01:00"), no_se_puede_saber, [], []).
+test(tarjeta_sin_uso) :-
+    preg(quien_pudo_usar_tarjeta('JS-01', "01:00"), no_se_puede_saber, [], []).
+
+:- end_tests(reglas).
