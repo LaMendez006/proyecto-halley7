@@ -19,7 +19,13 @@ public final class App {
         // Clase utilitaria: no se instancia.
     }
 
-    public static void main(String[] args) throws Exception {
+        public static void main(String[] args) throws Exception {
+        // Modo verificación: "java -jar halley.jar verificar" revisa la cadena
+        // y termina, sin arrancar el servidor. Lo usa scripts/verificar_cadena.sh.
+        if (args.length > 0 && "verificar".equals(args[0])) {
+            System.exit(verificar());
+        }
+
         Configuracion config = Configuracion.desdeEntorno();
 
         // La base de datos se configura con las variables HALLEY_DB_*.
@@ -44,5 +50,22 @@ public final class App {
             System.out.println("Deteniendo servidor Java...");
             servidor.detener();
         }));
+    }
+
+    
+    /**
+     * Verifica la cadena e imprime el resultado en JSON.
+     *
+     * @return código de salida: 0 íntegra, 1 alterada, 2 no se pudo verificar
+     */
+    private static int verificar() {
+        try {
+            var r = new AlmacenPostgres(BaseDatos.desdeEntorno()).verificar();
+            System.out.println(ServidorHttp.aJson(r).toPrettyString());
+            return r.ok() ? 0 : 1;
+        } catch (halley.persistencia.AlmacenException e) {
+            System.err.println("No se pudo verificar: " + e.getMessage());
+            return 2;
+        }
     }
 }

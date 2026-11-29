@@ -8,6 +8,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import halley.consultas.ResultadoConsulta;
 import halley.consultas.ServicioConsultas;
+import halley.custodia.ResultadoVerificacion;
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
@@ -42,6 +43,7 @@ import java.util.concurrent.TimeUnit;
  *       (Prolog como respaldo, el informe de Julia).</li>
  *   <li>{@code POST /consultas}: un investigador hace una pregunta; Java
  *       toma el snapshot, le pregunta a Prolog y guarda la respuesta.</li>
+ *   <li>{@code GET /integridad}: verificar la cadena de hashes.</li>
  * </ul>
  *
  * <p><b>Concurrencia (C4):</b> las peticiones las atiende un pool fijo de
@@ -85,6 +87,7 @@ public final class ServidorHttp {
         servidor.createContext("/ping", this::ping);
         servidor.createContext("/evidencia", this::evidencia);
         servidor.createContext("/consultas", this::consultas);
+        servidor.createContext("/integridad", this::integridad);
     }
 
     /** Empieza a aceptar peticiones. */
@@ -263,6 +266,41 @@ public final class ServidorHttp {
             // si no, la base no está disponible (503).
             responderError(ex, e.esDatoInvalido() ? 502 : 503, e.getMessage());
         }
+    }
+
+    /**
+     * GET /integridad: recalcula la cadena de hashes.
+     * Responde 200 con {"ok":true,...} si todo cuadra, o 200 con
+     * {"ok":false,"roto":{...}} indicando el primer registro alterado.
+     * (La verificación SÍ se pudo hacer; lo que falló es la evidencia.)
+     * Responde 503 si la base no está disponible.
+     */
+    private void integridad(HttpExchange ex) throws IOException {
+        if (!"GET".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+            return;
+        }
+        try {
+            responderJson(ex, 200, aJson(almacen.verificar()).toString());
+        } catch (AlmacenException e) {
+            responderError(ex, 503, e.getMessage());
+        }
+    }
+
+    /** Convierte el resultado de la verificación al JSON de respuesta. */
+    public static ObjectNode aJson(ResultadoVerificacion r) {
+        ObjectNode cuerpo = JSON.createObjectNode();
+        cuerpo.put("ok", r.ok());
+        cuerpo.put("eslabones_revisados", r.revisados());
+        cuerpo.put("ultimo_hash_valido", r.ultimoHash());
+        if (!r.ok()) {
+            ObjectNode roto = cuerpo.putObject("roto");
+            roto.put("seq", r.seqRoto());          // null si es un registro sin eslabón
+            roto.put("tabla", r.tabla());
+            roto.put("registro_id", r.registroId());
+            roto.put("motivo", r.motivo());
+        }
+        return cuerpo;
     }
 
     // ------------------------------------------------------------------

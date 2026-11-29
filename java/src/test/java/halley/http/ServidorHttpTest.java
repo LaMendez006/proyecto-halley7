@@ -1,6 +1,7 @@
 package halley.http;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import halley.custodia.ResultadoVerificacion;
 import halley.modelo.Lote;
 import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
@@ -39,7 +40,9 @@ class ServidorHttpTest {
     static final class AlmacenFalso implements Almacen {
         final List<Lote> recibidos = Collections.synchronizedList(new ArrayList<>());
         final List<RegistroConsulta> consultas = Collections.synchronizedList(new ArrayList<>());
-        AlmacenException fallo;   // si no es null, guardar() y snapshot() lo lanzan
+        AlmacenException fallo;   // si no es null, guardar(), snapshot() y verificar() lo lanzan
+        ResultadoVerificacion verificacion =
+                new ResultadoVerificacion(true, 3, "ab".repeat(32), null, null, null, null);
 
         @Override
         public ResultadoLote guardar(Lote lote) throws AlmacenException {
@@ -69,6 +72,14 @@ class ServidorHttpTest {
         public long guardarConsulta(RegistroConsulta registro) throws AlmacenException {
             consultas.add(registro);
             return 43;
+        }
+
+        @Override
+        public ResultadoVerificacion verificar() throws AlmacenException {
+            if (fallo != null) {
+                throw fallo;
+            }
+            return verificacion;
         }
     }
 
@@ -277,5 +288,33 @@ class ServidorHttpTest {
     @Test
     void consultasRechazaGet() throws Exception {
         assertEquals(405, get("/consultas").statusCode());
+    }
+
+    // ------------------------------------------------------------------
+    // GET /integridad
+    // ------------------------------------------------------------------
+
+    @Test
+    void integridadOk() throws Exception {
+        HttpResponse<String> r = get("/integridad");
+        assertEquals(200, r.statusCode());
+        assertEquals("{\"ok\":true,\"eslabones_revisados\":3,\"ultimo_hash_valido\":\"" + "ab".repeat(32) + "\"}",
+                r.body());
+    }
+
+    @Test
+    void integridadRotaIndicaElRegistro() throws Exception {
+        almacen.verificacion = new ResultadoVerificacion(false, 1, "cd".repeat(32), 2L,
+                "evidencia", "tarj-000005", "el contenido del registro cambió");
+        HttpResponse<String> r = get("/integridad");
+        assertEquals(200, r.statusCode());
+        assertTrue(r.body().contains("\"ok\":false"));
+        assertTrue(r.body().contains("\"roto\":{\"seq\":2,\"tabla\":\"evidencia\",\"registro_id\":\"tarj-000005\""));
+    }
+
+    @Test
+    void integridadConBaseCaidaDa503() throws Exception {
+        almacen.fallo = new AlmacenException("Base de datos no disponible", false, null);
+        assertEquals(503, get("/integridad").statusCode());
     }
 }
