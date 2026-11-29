@@ -9,6 +9,9 @@
 #    GET  /estado   cola (recibidas, pendientes, confirmadas, rechazadas),
 #                   reenvío (Java disponible, enviados, último error)
 #                   y anomalías detectadas.
+#    GET  /simulador                estado del simulador
+#    POST /simulador/iniciar        {"velocidad":60, "continuo":true} (opcional)
+#    POST /simulador/pausar | /simulador/reanudar | /simulador/detener
 #
 #  Por cada lectura de temperatura se pasa por el detector de
 #  anomalías; si hay anomalía, el evento derivado entra a la MISMA
@@ -18,7 +21,7 @@ module Receptor
 
 using HTTP
 using JSON3
-using ..Lecturas, ..Cola, ..Anomalias, ..Reenvio
+using ..Lecturas, ..Cola, ..Anomalias, ..Reenvio, ..Simulador
 
 export Servicio, iniciar_receptor, detener_receptor, recibir!
 
@@ -29,10 +32,11 @@ mutable struct Servicio
     candado::ReentrantLock            # el detector tiene estado: una lectura a la vez
     anomalias::Vector{String}         # ids de las anomalías detectadas
     servidor::Any
+    simulador::Union{Sim,Nothing}
 end
 
-Servicio(cola, detector, reenvio) =
-    Servicio(cola, detector, reenvio, ReentrantLock(), String[], nothing)
+Servicio(cola, detector, reenvio; simulador = nothing) =
+    Servicio(cola, detector, reenvio, ReentrantLock(), String[], nothing, simulador)
 
 """
     recibir!(servicio, cuerpo) -> (status, Dict)
@@ -66,7 +70,36 @@ function estado(s::Servicio)
          "cola"     => estado_cola(s.cola),
          "reenvio"  => estado_reenvio(s.reenvio),
          "anomalias_detectadas" => length(s.anomalias),
-         "anomalias" => s.anomalias)
+         "anomalias" => s.anomalias,
+         "simulador" => s.simulador === nothing ? nothing : estado_sim(s.simulador))
+end
+
+#  /simulador/...
+function control_simulador(s::Servicio, metodo, accion, cuerpo)
+    sim = s.simulador
+    sim === nothing && return (404, Dict("error" => "el simulador no está configurado"))
+    if metodo == "GET" && accion == ""
+        return (200, estado_sim(sim))
+    elseif metodo == "POST" && accion == "iniciar"
+        op = try
+            isempty(strip(cuerpo)) ? Dict{String,Any}() : JSON3.read(cuerpo, Dict{String,Any})
+        catch
+            return (400, Dict("error" => "el cuerpo debe ser JSON, p. ej. {\"velocidad\":60}"))
+        end
+        v = get(op, "velocidad", sim.velocidad)
+        (v isa Real && v > 0) || return (400, Dict("error" => "'velocidad' debe ser un número > 0"))
+        iniciar_sim!(sim; velocidad = Float64(v), continuo = get(op, "continuo", sim.continuo) == true)
+    elseif metodo == "POST" && accion == "pausar"
+        pausar_sim!(sim)
+    elseif metodo == "POST" && accion == "reanudar"
+        reanudar_sim!(sim)
+    elseif metodo == "POST" && accion == "detener"
+        @async detener_sim!(sim)          # no bloquea la respuesta
+        sim.estado in (:corriendo, :pausado) && (sim.estado = :detenido)
+    else
+        return (404, Dict("error" => "acción del simulador desconocida: $accion"))
+    end
+    (200, estado_sim(sim))
 end
 
 # --------------------------------------------------------------------
@@ -83,6 +116,10 @@ function atender(s::Servicio, req::HTTP.Request)
             return json(200, estado(s))
         elseif req.method == "POST" && ruta == "/lectura"
             status, d = recibir!(s, String(req.body))
+            return json(status, d)
+        elseif ruta == "/simulador" || startswith(ruta, "/simulador/")
+            accion = replace(ruta, r"^/simulador/?" => "")
+            status, d = control_simulador(s, req.method, accion, String(req.body))
             return json(status, d)
         else
             return json(404, Dict("error" => "ruta no encontrada: $(req.method) $ruta"))

@@ -1,7 +1,7 @@
 using Dates
 
 #  Las 14 lecturas de data/entrada/temperatura.csv, en orden.
-function lecturas_historicas()
+function historicas_tipadas()
     ruta = joinpath(@__DIR__, "..", "..", "data", "entrada", "temperatura.csv")
     ls = Lectura[]
     for linea in Iterators.drop(eachline(ruta), 1)
@@ -15,7 +15,7 @@ end
 
 @testset "Anomalías" begin
     d = DetectorAnomalias()
-    anomalias = filter(!isnothing, [observar!(d, l) for l in lecturas_historicas()])
+    anomalias = filter(!isnothing, [observar!(d, l) for l in historicas_tipadas()])
 
     # Solo el almacén; el exterior baja poco a poco y no es anomalía.
     @test !isempty(anomalias)
@@ -60,6 +60,6 @@ end
     # Umbrales configurables: con un salto de 20 °C, la lectura de 01:55
     # (-8.9 °C) ya no basta por sí sola, pero la caída acumulada sí.
     d4 = DetectorAnomalias(umbral_salto = 20.0, k = 100.0)
-    an4 = filter(!isnothing, [observar!(d4, l) for l in lecturas_historicas()])
+    an4 = filter(!isnothing, [observar!(d4, l) for l in historicas_tipadas()])
     @test [a["ts_utc"] for a in an4] == ["2041-06-14T02:00:00Z"]
 end
