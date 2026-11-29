@@ -205,7 +205,7 @@ clasificar(Snap, P, Extra, M, D, H, det(P, R, Ids, Razon)) :-
 %  Presencia contó 0 en M y todo el intervalo cae en ese minuto.
 cero_en(Snap, M, D, H, Id) :-
     evento(Snap, E), usable(E),
-    E = ev(Id, presencia, _, _, conteo(M, 0), t(Tc, _), _, _),
+    E = ev(Id, _, _, _, conteo(M, 0), t(Tc, _), _, _),   % archivo o en vivo
     D >= Tc, H < Tc + 60, !.
 
 %  Una posición conocida en M dentro del intervalo (con su margen).
