@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import halley.custodia.Canonico;
 import halley.custodia.LectorCanonico;
+import halley.custodia.ResultadoVerificacion;
 import halley.custodia.Sha256;
+import halley.custodia.VerificadorCadena;
 import halley.modelo.EventoEntrada;
 import halley.modelo.Lote;
 import halley.modelo.ProblemaEntrada;
@@ -164,6 +166,21 @@ public final class AlmacenPostgres implements Almacen {
             throw convertir(e);
         }
     }
+
+    // ------------------------------------------------------------------
+    // Verificación
+    // ------------------------------------------------------------------
+
+    /** Recorre la cadena con VerificadorCadena (ver esa clase). */
+    @Override
+    public ResultadoVerificacion verificar() throws AlmacenException {
+        try (Connection conn = bd.conectar()) {
+            return VerificadorCadena.verificar(conn);
+        } catch (SQLException e) {
+            throw new AlmacenException("Base de datos no disponible: " + e.getMessage(), false, e);
+        }
+    }
+
     // ------------------------------------------------------------------
     // Snapshots
     // ------------------------------------------------------------------

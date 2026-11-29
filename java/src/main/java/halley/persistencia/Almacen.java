@@ -1,5 +1,5 @@
 package halley.persistencia;
-
+import halley.custodia.ResultadoVerificacion;
 import halley.modelo.Lote;
 import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoLote;
@@ -52,4 +52,19 @@ public interface Almacen {
      *         la respuesta cita evidencia que no existe) o no está disponible
      */
     long guardarConsulta(RegistroConsulta registro) throws AlmacenException;
+
+    
+    /**
+     * Recalcula toda la cadena de hashes y dice si la evidencia está íntegra
+     * o cuál es el primer registro alterado.
+     *
+     * <p>Es un método {@code default}: un almacén que no sabe verificarse
+     * (como los almacenes falsos de las pruebas) no tiene que implementarlo,
+     * y responde que la verificación no está disponible.
+     *
+     * @throws AlmacenException si la base no está disponible
+     */
+    default ResultadoVerificacion verificar() throws AlmacenException {
+        throw new AlmacenException("Este almacén no sabe verificar la cadena", false, null);
+    }
 }
