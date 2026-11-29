@@ -5,6 +5,7 @@ import halley.custodia.LectorCanonico;
 import halley.custodia.Sha256;
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
+import halley.modelo.Snapshot;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
@@ -22,15 +23,15 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * Pruebas CONTRA UNA BASE REAL. Solo corren si existe la variable
- * HALLEY_TEST_DB=1; si no, JUnit las omite (no fallan).
+ * HALLEY_TEST_DB=1; si no, JUnit las marca como omitidas (no fallan).
  *
  * <p>Usan la base indicada en las variables HALLEY_DB_* y escriben en
  * ella, así que deben apuntar a una base de PRUEBAS, nunca a la real:
  * <pre>
- *   cp config/halley.env config/halley-test.env   # HALLEY_DB_NAME=halley7_test
+ *   cp config/halley.env.example config/halley-test.env   # HALLEY_DB_NAME=halley7_test
  *   HALLEY_ENV_FILE=config/halley-test.env ./scripts/setup_db.sh
- *   set -a; source <(tr -d '\r' < config/halley-test.env); set +a
- *   cd java && HALLEY_TEST_DB=1 mvn package
+ *   set -a; source config/halley-test.env; set +a
+ *   HALLEY_TEST_DB=1 mvn test
  * </pre>
  * Como las tablas no admiten DELETE, cada ejecución usa ids nuevos
  * (con un sufijo aleatorio) para no chocar con las anteriores.
@@ -130,5 +131,48 @@ class AlmacenPostgresTest {
             assertEquals("42501", ex.getSQLState());   // insufficient_privilege
             assertFalse(conn.isClosed());
         }
+    }
+
+    @Test
+    void elSnapshotVigenteTraeLoGuardadoEnOrden() throws Exception {
+        String s = sufijo();
+        ResultadoLote r = almacen.guardar(lote("""
+                {"eventos":[
+                   {"id":"t-%1$s-1","fuente":"radio","tipo":"mensaje_radio","estado":"valido",
+                    "ts_utc":"2041-06-14T01:47:00Z","crudo":"primero"},
+                   {"id":"t-%1$s-2","fuente":"radio","tipo":"mensaje_radio","estado":"valido",
+                    "ts_utc":"2041-06-14T02:00:00Z","crudo":"segundo"}]}
+                """.formatted(s)));
+
+        Snapshot snap = almacen.snapshot("original");
+        assertTrue(snap.version() >= r.ultimoSeqCadena());
+        int a = snap.eventosJson().indexOf("t-" + s + "-1");
+        int b = snap.eventosJson().indexOf("t-" + s + "-2");
+        assertTrue(a >= 0 && b > a, "los dos eventos están y en orden de llegada");
+        assertTrue(snap.eventosJson().contains("\"ts_utc\":\"2041-06-14T01:47:00Z\""),
+                "la hora va en ISO UTC con Z, como pide el contrato con Prolog");
+    }
+
+    /**
+     * La propiedad clave de C4: un snapshot pasado no cambia aunque llegue
+     * evidencia nueva. Dos consultas con la misma versión reciben lo mismo.
+     */
+    @Test
+    void unSnapshotPasadoNoCambiaAunqueLleguenDatosNuevos() throws Exception {
+        Snapshot antes = almacen.snapshot("corregida");
+
+        almacen.guardar(lote("""
+                {"eventos":[{"id":"t-%s","fuente":"vivo","origen":"vivo","tipo":"lectura_temperatura",
+                  "ts_utc":"2041-06-14T02:10:00Z","estado":"valido","datos":{"celsius":-7.4},"crudo":"x"}]}
+                """.formatted(sufijo())));
+
+        Snapshot otraVez = almacen.snapshot(antes.version(), "corregida");
+        assertEquals(antes.eventosJson(), otraVez.eventosJson());
+        assertTrue(almacen.snapshot("corregida").cantidad() > antes.cantidad());
+    }
+
+    @Test
+    void unaVistaInvalidaSeRechaza() {
+        assertThrows(IllegalArgumentException.class, () -> almacen.snapshot("todas"));
     }
 }

@@ -2,6 +2,7 @@ package halley.http;
 
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
+import halley.modelo.Snapshot;
 import halley.persistencia.Almacen;
 import halley.persistencia.AlmacenException;
 import org.junit.jupiter.api.AfterEach;
@@ -41,6 +42,20 @@ class ServidorHttpTest {
             }
             recibidos.add(lote);
             return new ResultadoLote(lote.eventos().size(), lote.problemas().size(), 0, 42);
+        }
+
+        /** Snapshot fijo de un evento, con la vista que se pidió. */
+        @Override
+        public Snapshot snapshot(String vista) throws AlmacenException {
+            return snapshot(7, vista);
+        }
+
+        @Override
+        public Snapshot snapshot(long version, String vista) throws AlmacenException {
+            if (fallo != null) {
+                throw fallo;
+            }
+            return new Snapshot(version, vista, 1, "[{\"id\":\"radi-000004\"}]");
         }
     }
 

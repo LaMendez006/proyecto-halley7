@@ -2,6 +2,7 @@ package halley.persistencia;
 
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
+import halley.modelo.Snapshot;
 
 /**
  * Dónde se guarda la evidencia.
@@ -21,4 +22,22 @@ public interface Almacen {
      *         referencia inexistente) o no está disponible
      */
     ResultadoLote guardar(Lote lote) throws AlmacenException;
+
+    /**
+     * Snapshot VIGENTE: toda la evidencia hasta el último eslabón de la
+     * cadena en este momento.
+     *
+     * @param vista "original" o "corregida"
+     * @throws IllegalArgumentException si la vista no es válida
+     * @throws AlmacenException si la base no está disponible
+     */
+    Snapshot snapshot(String vista) throws AlmacenException;
+
+    /**
+     * Snapshot PASADO: la evidencia tal como estaba cuando la cadena llegaba
+     * al eslabón {@code version}. Con la misma versión y la misma vista
+     * devuelve siempre exactamente lo mismo, aunque después hayan llegado
+     * más datos o correcciones. Sirve para reconstruir respuestas pasadas.
+     */
+    Snapshot snapshot(long version, String vista) throws AlmacenException;
 }
