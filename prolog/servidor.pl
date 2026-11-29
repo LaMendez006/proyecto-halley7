@@ -79,8 +79,8 @@ puerto(P) :-
 
 url_java(U) :-
     (   getenv('HALLEY_JAVA_URL', U0) -> U = U0
-    ;   getenv('HALLEY_JAVA_PORT', P)  -> format(atom(U), "http://localhost:~w", [P])
-    ;   U = 'http://localhost:8080'
+    ;   getenv('HALLEY_JAVA_PORT', P)  -> format(atom(U), "http://127.0.0.1:~w", [P])
+    ;   U = 'http://127.0.0.1:8080'
     ).
 
 /* -------------------------------------------------------------------
