@@ -27,6 +27,7 @@ end
     @test caida["valor_anterior"] == 11.8
     @test caida["ts_anterior"] == "2041-06-14T01:50:00Z"
     @test caida["variacion"] ≈ -18.1
+    @test a2["datos"]["valor_anterior"] == 11.8   # el resumen usa la caída acumulada
 
     # Todas las anomalías caen entre 01:50 y 02:00.
     @test all(a -> "2041-06-14T01:50:00Z" < a["ts_utc"] <= "2041-06-14T02:00:00Z", anomalias)

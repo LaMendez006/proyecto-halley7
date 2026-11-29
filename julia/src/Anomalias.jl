@@ -130,7 +130,10 @@ function evento_anomalia(l::LecturaTemperatura, id_lec::String, reglas)
         "valor_nuevo" => l.valor,
         "reglas"      => reglas,
         "basada_en"   => basada)
-    principal = first(reglas)
+    # El resumen usa la caída acumulada si la hay (es la más informativa:
+    # 11.8 °C a las 01:50 -> -6.3 °C a las 02:00); si no, la primera regla.
+    i = findfirst(r -> r["regla"] == "caida", reglas)
+    principal = reglas[something(i, 1)]
     haskey(principal, "valor_anterior") && (datos["valor_anterior"] = principal["valor_anterior"])
     haskey(principal, "ts_anterior")    && (datos["ts_anterior"]    = principal["ts_anterior"])
     Dict{String,Any}(
