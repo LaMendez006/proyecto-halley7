@@ -1,43 +1,268 @@
 {-# LANGUAGE OverloadedStrings #-}
 module Main (main) where
 
+import Data.Aeson (Value (..), toJSON)
+import qualified Data.Aeson.Key as Key
+import qualified Data.Aeson.KeyMap as KM
+import qualified Data.ByteString as BS
 import Data.Either (isLeft)
+import Data.List (find)
+import Data.Maybe (isJust)
+import Data.Text (Text)
+import qualified Data.Text as T
 import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
 import Test.Hspec
 
 import Hora
+import Tipos
+import Persona
+import Referencia
+import Json
+import Codificacion
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
 del14 h m s = UTCTime (fromGregorian 2041 6 14) (secondsToDiffTime (h * 3600 + m * 60 + s))
 
+personalCSV :: Text
+personalCSV = T.unlines
+  [ "tarjeta,nombre,cargo,accesos"
+  , "JS-01,Tomás Okafor,Jefe de estación,P2 P3 P4 P5 P7 P8"
+  , "DV-02,Daniel Vidal,Médico,P2 P3"
+  , "MR-03,Marta Ruiz,Ingeniera eléctrica,P2 P4 P5 P7"
+  , "LP-04,Lucas Petrov,Radiooperador,P2 P5 P7"
+  , "AK-05,Aiko Kimura,Bióloga,P2 P3"
+  , "IV-07,Irene Valcárcel,Glacióloga,P2 P3 P4"
+  ]
+
+estacionCSV :: Text
+estacionCSV = T.unlines
+  [ "puerta,modulo_1,modulo_2,lector_tarjeta"
+  , "P1,COM,DOR,no"
+  , "P2,DOR,LAB-A,si"
+  , "P3,LAB-A,LAB-B,si"
+  , "P4,LAB-B,GEN,si"
+  , "P5,GEN,RAD,si"
+  , "P6,RAD,COM,no"
+  , "P7,GEN,ALM,si"
+  , "P8,ALM,EXT,si"
+  ]
+
+eventoEjemplo :: Evento
+eventoEjemplo = Evento
+  { evId = "tarj-000005"
+  , evFuente = Tarjetas
+  , evOrigen = Archivo
+  , evLinea = 5
+  , evHora = Exacta (del14 1 20 33)
+  , evHoraOriginal = "2041-06-14T01:20:33"
+  , evPersonaTexto = Just "IV-07"
+  , evPersona = Just (Conocida (PersonaId "valcarcel"))
+  , evTipo = AccesoTarjeta (Tarjeta "IV-07") (Puerta 4) LabB GEN Concedido
+  , evEstado = EstadoValido
+  , evCrudo = "2041-06-14T01:20:33,IV-07,P4,LAB-B,GEN,OK"
+  }
+
+problemaEjemplo :: Problema
+problemaEjemplo = Problema
+  { pId = "prob-tarjetas-006"
+  , pFuente = Tarjetas
+  , pLinea = 6
+  , pTipo = Duplicado
+  , pDescripcion = "fila repetida"
+  , pCrudo = "2041-06-14T01:20:33,IV-07,P4,LAB-B,GEN,OK"
+  , pSeveridad = Media
+  , pEvidencia = ["tarj-000005"]
+  }
+
+campo :: Text -> Value -> Maybe Value
+campo k (Object o) = KM.lookup (Key.fromText k) o
+campo _ _ = Nothing
+
 main :: IO ()
 main = hspec $ do
-  describe "parseEpoch" $ do
-    it "2254786200 es 01:30 UTC del 14/06/2041" $
-      parseEpoch 2254786200 `shouldBe` del14 1 30 0
-    it "los extremos de la caída de temperatura: 01:50 y 02:00" $ do
-      parseEpoch 2254787400 `shouldBe` del14 1 50 0
-      parseEpoch 2254788000 `shouldBe` del14 2 0 0
+  describe "Hora" $ do
+    describe "parseEpoch" $ do
+      it "2254786200 es 01:30 UTC del 14/06/2041" $
+        parseEpoch 2254786200 `shouldBe` del14 1 30 0
+      it "los extremos de la caída de temperatura: 01:50 y 02:00" $ do
+        parseEpoch 2254787400 `shouldBe` del14 1 50 0
+        parseEpoch 2254788000 `shouldBe` del14 2 0 0
 
-  describe "parseHHMMpunto" $ do
-    it "convierte 01.30" $
-      parseHHMMpunto diaDelCaso "01.30" `shouldBe` Right (del14 1 30 0)
-    it "acepta medianoche" $
-      parseHHMMpunto diaDelCaso "00.00" `shouldBe` Right (del14 0 0 0)
-    it "acepta un dígito (1.5 es 01:05)" $
-      parseHHMMpunto diaDelCaso "1.5" `shouldBe` Right (del14 1 5 0)
-    it "rechaza una hora inválida (25.99)" $
-      parseHHMMpunto diaDelCaso "25.99" `shouldSatisfy` isLeft
-    it "rechaza texto corrupto" $
-      parseHHMMpunto diaDelCaso "0#.4?" `shouldSatisfy` isLeft
+    describe "parseHHMMpunto" $ do
+      it "convierte 01.30" $
+        parseHHMMpunto diaDelCaso "01.30" `shouldBe` Right (del14 1 30 0)
+      it "acepta medianoche" $
+        parseHHMMpunto diaDelCaso "00.00" `shouldBe` Right (del14 0 0 0)
+      it "acepta un dígito (1.5 es 01:05)" $
+        parseHHMMpunto diaDelCaso "1.5" `shouldBe` Right (del14 1 5 0)
+      it "rechaza una hora inválida (25.99)" $
+        parseHHMMpunto diaDelCaso "25.99" `shouldSatisfy` isLeft
+      it "rechaza texto corrupto" $
+        parseHHMMpunto diaDelCaso "0#.4?" `shouldSatisfy` isLeft
 
-  describe "parseHHMMdospuntos" $
-    it "convierte 01:47" $
-      parseHHMMdospuntos diaDelCaso "01:47" `shouldBe` Right (del14 1 47 0)
+    describe "parseHHMMdospuntos" $
+      it "convierte 01:47" $
+        parseHHMMdospuntos diaDelCaso "01:47" `shouldBe` Right (del14 1 47 0)
 
-  describe "parseIsoSinZona" $ do
-    it "convierte una hora de tarjeta" $
-      parseIsoSinZona "2041-06-14T01:20:33" `shouldBe` Right (del14 1 20 33)
-    it "rechaza la fila corrupta" $
-      parseIsoSinZona "2041-06-14T0#:4?:1?" `shouldSatisfy` isLeft
+    describe "parseIsoSinZona" $ do
+      it "convierte una hora de tarjeta" $
+        parseIsoSinZona "2041-06-14T01:20:33" `shouldBe` Right (del14 1 20 33)
+      it "rechaza la fila corrupta" $
+        parseIsoSinZona "2041-06-14T0#:4?:1?" `shouldSatisfy` isLeft
+
+  describe "Codificacion" $
+    it "decodifica UTF-8 con acentos (no la codificación local de Windows)" $
+      decodificarUtf8 (BS.pack [0x54, 0x6F, 0x6D, 0xC3, 0xA1, 0x73])
+        `shouldBe` Right "Tomás"
+
+  describe "Persona" $ do
+    let tabla = tablaIdentidad personasBase
+
+    it "no colapsa un alias ambiguo aunque falte una persona" $
+      resolver (tablaIdentidad []) "doc" `shouldBe`
+        Ambigua [PersonaId "vidal", PersonaId "valcarcel"]
+
+    it "normaliza acentos, mayúsculas y puntuación" $
+      normalizarNombre "  Tomás   Okafor: " `shouldBe` "tomas okafor"
+
+    it "resuelve el alias jefe" $
+      resolver tabla "jefe" `shouldBe` Conocida (PersonaId "okafor")
+
+    it "resuelve el alias Luka" $
+      resolver tabla "Luka" `shouldBe` Conocida (PersonaId "petrov")
+
+    it "resuelve el nombre completo Marta Ruiz" $
+      resolver tabla "Marta Ruiz" `shouldBe` Conocida (PersonaId "ruiz")
+
+    it "deja doc como ambiguo, sin elegir al azar" $
+      resolver tabla "Doc:" `shouldBe`
+        Ambigua [PersonaId "vidal", PersonaId "valcarcel"]
+
+    it "deja la doctora como ambigua" $
+      resolver tabla "la doctora" `shouldBe`
+        Ambigua [PersonaId "vidal", PersonaId "valcarcel"]
+
+    it "no inventa una persona desconocida" $
+      resolver tabla "Nadie" `shouldBe` Desconocida "Nadie"
+
+    it "registra AliasUsado al resolver jefe" $
+      resolverDetallado tabla "jefe" `shouldBe`
+        (Conocida (PersonaId "okafor"), Just AliasUsado)
+
+    it "registra AliasAmbiguo al resolver doc" $
+      resolverDetallado tabla "doc" `shouldBe`
+        (Ambigua [PersonaId "vidal", PersonaId "valcarcel"], Just AliasAmbiguo)
+
+    it "asocia la tarjeta IV-07 con Valcárcel" $
+      personaDeTarjeta tabla (Tarjeta "IV-07") `shouldBe` Just (PersonaId "valcarcel")
+
+    it "marca la tarjeta LP-04 como perdida desde el 12/06" $
+      tarjetaPerdida tabla (Tarjeta "LP-04") `shouldBe` Just (fromGregorian 2041 6 12)
+
+    it "aplica los permisos de acceso" $ do
+      tieneAcceso tabla (PersonaId "valcarcel") (Puerta 3) `shouldBe` True
+      tieneAcceso tabla (PersonaId "valcarcel") (Puerta 7) `shouldBe` False
+      tieneAcceso tabla (PersonaId "valcarcel") (Puerta 8) `shouldBe` False
+
+  describe "Referencia" $ do
+    it "lee las seis personas de personal.csv" $ do
+      let (problemas, personas) = parsePersonal personalCSV
+      problemas `shouldBe` []
+      personas `shouldMatchList` personasBase
+
+    it "lee las ocho puertas de estacion.csv" $ do
+      let (problemas, tabla) = parseEstacion estacionCSV
+      problemas `shouldBe` []
+      length (conexiones tabla) `shouldBe` 8
+
+    it "encuentra la conexión y el lector de P2" $
+      let (_, tabla) = parseEstacion estacionCSV
+      in conexionDePuerta tabla (Puerta 2) `shouldBe`
+           Just (Conexion (Puerta 2) DOR LabA True)
+
+    it "calcula los vecinos de DOR" $
+      let (_, tabla) = parseEstacion estacionCSV
+      in vecinosDe tabla DOR `shouldMatchList` [COM, LabA]
+
+    it "normaliza LAB_B y registra el nombre alterno" $ do
+      let (problemas, tabla) =
+            parseEstacion "puerta,modulo_1,modulo_2,lector_tarjeta\nP3,LAB-A,LAB_B,si"
+      map pTipo problemas `shouldContain` [ModuloNombreAlterno]
+      case conexionDePuerta tabla (Puerta 3) of
+        Just c  -> cModulo2 c `shouldBe` LabB
+        Nothing -> expectationFailure "no se leyó la conexión P3"
+
+    it "registra una fila de estación incompleta" $ do
+      let (problemas, _) =
+            parseEstacion "puerta,modulo_1,modulo_2,lector_tarjeta\nP2,DOR"
+      map pTipo problemas `shouldContain` [Corrupto]
+
+    it "registra una puerta de acceso desconocida sin perder la persona" $ do
+      let (problemas, personas) = parsePersonal
+            "tarjeta,nombre,cargo,accesos\nJS-01,Tomás Okafor,Jefe,P2 P9"
+      map pTipo problemas `shouldContain` [Corrupto]
+      length personas `shouldBe` 1
+
+  describe "Json" $ do
+    it "serializa un evento con los campos que lee Java" $ do
+      let v = eventoAJson eventoEjemplo
+      campo "id" v `shouldBe` Just (String "tarj-000005")
+      campo "fuente" v `shouldBe` Just (String "tarjetas")
+      campo "origen" v `shouldBe` Just (String "archivo")
+      campo "linea" v `shouldBe` Just (Number 5)
+      campo "tipo" v `shouldBe` Just (String "acceso_tarjeta")
+      campo "persona_texto" v `shouldBe` Just (String "IV-07")
+      campo "persona_id" v `shouldBe` Just (String "valcarcel")
+      campo "tarjeta" v `shouldBe` Just (String "IV-07")
+      campo "modulo" v `shouldBe` Just (String "GEN")
+      campo "puerta" v `shouldBe` Just (String "P4")
+      campo "ts_utc" v `shouldBe` Just (String "2041-06-14T01:20:33Z")
+      campo "ts_precision" v `shouldBe` Just (String "exacta")
+      campo "ts_margen_min" v `shouldBe` Just (Number 0)
+      campo "estado" v `shouldBe` Just (String "valido")
+
+    it "serializa los datos propios de un acceso" $ do
+      let datos = campo "datos" (eventoAJson eventoEjemplo)
+      (campo "desde" =<< datos) `shouldBe` Just (String "LAB-B")
+      (campo "hacia" =<< datos) `shouldBe` Just (String "GEN")
+      (campo "resultado" =<< datos) `shouldBe` Just (String "OK")
+
+    it "serializa una hora desconocida como null" $ do
+      let v = eventoAJson eventoEjemplo
+            { evHora = HoraDesconocida
+            , evHoraOriginal = "12/06"
+            }
+      campo "ts_utc" v `shouldBe` Just Null
+      campo "ts_precision" v `shouldBe` Just (String "desconocida")
+      campo "ts_margen_min" v `shouldBe` Just (Number 0)
+
+    it "serializa una hora aproximada con su margen" $ do
+      let v = eventoAJson eventoEjemplo
+            { evHora = Aproximada (del14 1 50 0) 10
+            , evHoraOriginal = "01:50 aprox."
+            }
+      campo "ts_utc" v `shouldBe` Just (String "2041-06-14T01:50:00Z")
+      campo "ts_precision" v `shouldBe` Just (String "aproximada")
+      campo "ts_margen_min" v `shouldBe` Just (Number 10)
+
+    it "serializa un consumo eléctrico como objeto por módulo" $ do
+      let v = datosEvento (ConsumoElectrico [(COM, 2.1), (RAD, 1.1)])
+      campo "COM" v `shouldBe` Just (Number 2.1)
+      campo "RAD" v `shouldBe` Just (Number 1.1)
+
+    it "serializa un problema con su evidencia" $ do
+      let v = problemaAJson problemaEjemplo
+      campo "id" v `shouldBe` Just (String "prob-tarjetas-006")
+      campo "tipo" v `shouldBe` Just (String "duplicado")
+      campo "severidad" v `shouldBe` Just (String "media")
+      campo "evidencia" v `shouldBe` Just (toJSON (["tarj-000005"] :: [Text]))
+
+    it "arma el lote eventos/problemas de POST /evidencia" $ do
+      let v = loteAJson [eventoEjemplo] [problemaEjemplo]
+      campo "eventos" v `shouldBe` Just (toJSON [eventoAJson eventoEjemplo])
+      campo "problemas" v `shouldBe` Just (toJSON [problemaAJson problemaEjemplo])
+
+  describe "auxiliares de prueba" $
+    it "encuentra una persona por id" $
+      isJust (find ((== PersonaId "valcarcel") . piId) personasBase) `shouldBe` True
