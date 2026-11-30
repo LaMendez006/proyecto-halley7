@@ -24,6 +24,7 @@ library
                       Parser.Presencia
                       Parser.Temperatura
                       Parser.Energia
+                      Parser.Radio
 
 executable halley-integrador
     import:           comun
