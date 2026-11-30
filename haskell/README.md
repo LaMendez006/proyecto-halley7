@@ -18,8 +18,11 @@ Ya están implementados y probados:
 - `Parser.Tarjetas`: lee `tarjetas.csv`, resuelve el dueño de la tarjeta,
   conserva el duplicado como problema, guarda la fila corrupta con estado
   corrupto y marca como sospechoso el uso de LP-04 después de su pérdida.
+- `Parser.Presencia`: lee `presencia.csv` con separador `;`, normaliza
+  `01.30` a UTC y `LAB_B` a `LAB-B`, conserva `SIN_ENERGIA` y separa la
+  línea fusionada en dos eventos documentados.
 
-Los parsers de las otras cinco fuentes de evidencia, la validación de
+Los parsers de las otras cuatro fuentes de evidencia, la validación de
 contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos
