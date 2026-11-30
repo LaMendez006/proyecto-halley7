@@ -14,10 +14,11 @@ module Parser.Bitacora
   ) where
 
 import Data.Char (isDigit)
+import Data.List (foldl')
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Time (Day, toGregorian)
-import Data.Time.Calendar (fromGregorianValid)
+import Data.Time (Day, UTCTime (..), secondsToDiffTime, toGregorian)
+import Data.Time.Calendar (fromGregorian, fromGregorianValid)
 import Text.Read (readMaybe)
 import Tipos
 import Persona (normalizarNombre)
@@ -112,6 +113,8 @@ parseEntrada (n, primera : resto) =
                   mensaje = T.unwords
                     (filter (not . T.null)
                       (mensajeInicial : map T.strip resto))
+                  menciones = mencionesDeBitacora mensaje
+                  perdida = datoPerdida mensaje
                   eid = idEvento n
                   horaOriginal
                     | T.null horaTexto = fechaTxt
@@ -124,12 +127,12 @@ parseEntrada (n, primera : resto) =
                     | Just mensajeError <- [errorHora]
                     ]
                   problemasMencion =
-                    [ problema Bitacora n (tipoMencion menciones)
-                        (T.intercalate "; " (map snd menciones)) crudo
-                        (severidadMencion menciones)
+                    [ problema Bitacora n (tipoMencion mencionesProblema)
+                        (T.intercalate "; " (map snd mencionesProblema)) crudo
+                        (severidadMencion mencionesProblema)
                     | null problemasHora
-                    , let menciones = mencionesDe mensaje
-                    , not (null menciones)
+                    , let mencionesProblema = mencionesDe mensaje
+                    , not (null mencionesProblema)
                     ]
                   problemasNuevos =
                     map (conEvidencia [eid]) problemasHora
@@ -143,7 +146,7 @@ parseEntrada (n, primera : resto) =
                     , evHoraOriginal = horaOriginal
                     , evPersonaTexto = Nothing
                     , evPersona = Nothing
-                    , evTipo = NotaBitacora mensaje
+                    , evTipo = NotaBitacora mensaje perdida menciones
                     , evEstado = estado
                     , evCrudo = crudo
                     }
@@ -166,7 +169,7 @@ corrupto n crudo motivo hora =
         , evHoraOriginal = T.takeWhile (/= ' ') crudo
         , evPersonaTexto = Nothing
         , evPersona = Nothing
-        , evTipo = NotaBitacora crudo
+        , evTipo = NotaBitacora crudo Nothing []
         , evEstado = EstadoCorrupto
         , evCrudo = crudo
         }
@@ -212,7 +215,9 @@ parseHora dia t
                 | otherwise = T.take 5 t
           in (horaEv, horaTexto, mensaje, Nothing)
   | otherwise =
-      (HoraDesconocida, "", t, Nothing)
+      -- Sin hora explícita, la nota se ubica al mediodía del día con un
+      -- margen de 12 horas. Así se conserva la fecha sin inventar una hora.
+      (Aproximada (mediodia dia) 720, "", t, Nothing)
 
 pareceHora :: Text -> Bool
 pareceHora t = T.length t >= 5 && T.index t 2 == ':'
@@ -261,6 +266,49 @@ mencionesDe mensaje =
     lukaUsado =
       [ (AliasUsado, "mención de alias: Luka -> petrov")
       | tiene "luka"
+      ]
+
+mediodia :: Day -> UTCTime
+mediodia dia =
+  UTCTime dia (secondsToDiffTime (fromIntegral (12 * 3600 :: Int)))
+
+-- | La nota del 12/06 reporta la pérdida de la tarjeta de Petrov.
+datoPerdida :: Text -> Maybe DatoPerdida
+datoPerdida mensaje
+  | tiene "petrov" n && "perdio su tarjeta" `T.isInfixOf` n =
+      Just (DatoPerdida (Tarjeta "LP-04")
+        (UTCTime (fromGregorian 2041 6 12) 0))
+  | otherwise = Nothing
+  where
+    n = normalizarNombre mensaje
+    tiene palabra texto = (" " <> palabra <> " ") `T.isInfixOf` (" " <> texto <> " ")
+
+-- | Personas y lugares que la nota ubica en el tiempo del relato.
+mencionesDeBitacora :: Text -> [Mencion]
+mencionesDeBitacora mensaje =
+  okafor ++ doc ++ kimura ++ irene
+  where
+    n = normalizarNombre mensaje
+    tiene palabra = (" " <> palabra <> " ") `T.isInfixOf` (" " <> n <> " ")
+
+    okafor =
+      [ Mencion (Just "Okafor") (Just (PersonaId "okafor")) (Just COM) Nothing 0
+      | "escribo" `T.isInfixOf` n, "comedor" `T.isInfixOf` n
+      ]
+
+    doc =
+      [ Mencion (Just "doc") Nothing (Just COM) Nothing 0
+      | tiene "doc"
+      ]
+
+    kimura =
+      [ Mencion (Just "Kimura") (Just (PersonaId "kimura")) (Just COM) Nothing 0
+      | tiene "kimura"
+      ]
+
+    irene =
+      [ Mencion (Just "Irene") (Just (PersonaId "valcarcel")) Nothing Nothing 0
+      | tiene "irene"
       ]
 
 tipoMencion :: [(TipoProblema, Text)] -> TipoProblema

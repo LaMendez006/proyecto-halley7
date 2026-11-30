@@ -16,7 +16,7 @@ module Timeline
 
 import Data.Aeson (Value, object, (.=))
 import qualified Data.Aeson.Key as Key
-import Data.List (partition, sortOn)
+import Data.List (foldl', partition, sortOn)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
@@ -104,7 +104,8 @@ modulosDeEvento e =
     LecturaTemperatura sensor _ -> [moduloDeSensor sensor]
     CorteEnergia modulos _      -> modulos
     ConsumoElectrico pares      -> map fst pares
-    MensajeRadio _ _            -> [RAD]
+    MensajeRadio _ _ (Just modulo) _ -> [modulo]
+    MensajeRadio _ _ Nothing _       -> []
     _                           -> []
 
 personasDeEvento :: Evento -> [PersonaId]

@@ -19,6 +19,7 @@ module Json
 import Control.Applicative ((<|>))
 import Data.Aeson (Value, object, (.=))
 import qualified Data.Aeson.Key as Key
+import Data.Aeson.Types (Pair)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime, defaultTimeLocale, formatTime)
@@ -92,8 +93,8 @@ tipoEventoTexto (EnergiaIlegible _)       = "consumo_electrico"
 tipoEventoTexto (CorteEnergia _ _)        = "corte_energia"
 tipoEventoTexto EnergiaRestablecida       = "energia_restablecida"
 tipoEventoTexto (ConsumoElectrico _)      = "consumo_electrico"
-tipoEventoTexto (MensajeRadio _ _)        = "mensaje_radio"
-tipoEventoTexto (NotaBitacora _)          = "nota_bitacora"
+tipoEventoTexto (MensajeRadio _ _ _ _)    = "mensaje_radio"
+tipoEventoTexto (NotaBitacora _ _ _)      = "nota_bitacora"
 
 -- | El objeto JSONB 'datos' de cada tipo de evento.
 datosEvento :: TipoEvento -> Value
@@ -147,10 +148,39 @@ datosEvento (ConsumoElectrico consumos) =
     [ Key.fromText (moduloTexto modulo) .= valor
     | (modulo, valor) <- consumos
     ]
-datosEvento (MensajeRadio _ texto) =
-  object ["texto" .= texto]
-datosEvento (NotaBitacora texto) =
-  object ["texto" .= texto]
+datosEvento (MensajeRadio _ texto _ menciones) =
+  object
+    [ "texto"     .= texto
+    , "menciones" .= map mencionAJson menciones
+    ]
+datosEvento (NotaBitacora texto perdida menciones) =
+  object $
+    [ "texto"     .= texto
+    , "menciones" .= map mencionAJson menciones
+    ] ++ datosPerdida perdida
+
+datosPerdida :: Maybe DatoPerdida -> [Pair]
+datosPerdida Nothing = []
+datosPerdida (Just (DatoPerdida tarjeta desde)) =
+  [ "tarjeta_perdida" .= tarjetaTexto tarjeta
+  , "perdida_desde"   .= isoUtc desde
+  ]
+
+mencionAJson :: Mencion -> Value
+mencionAJson m =
+  object
+    [ "persona_texto" .= mPersonaTexto m
+    , "persona_id"    .= fmap personaIdTexto (mPersonaId m)
+    , "modulo"        .= fmap moduloTexto (mModulo m)
+    , "ts_utc"        .= fmap isoUtc (mHora m)
+    , "ts_precision"  .= precisionMencion
+    , "ts_margen_min" .= mMargenMin m
+    ]
+  where
+    precisionMencion
+      | mHora m == Nothing = "desconocida" :: Text
+      | mMargenMin m > 0   = "aproximada"
+      | otherwise          = "exacta"
 
 -- ---------------------------------------------------------------------
 -- Identidad y hora
@@ -175,10 +205,13 @@ tarjetaDeEvento e =
     _ -> Nothing
 
 moduloDeEvento :: TipoEvento -> Maybe Text
-moduloDeEvento (AccesoTarjeta _ _ _ hacia _) = Just (moduloTexto hacia)
+moduloDeEvento (AccesoTarjeta _ _ desde hacia resultado) =
+  Just (moduloTexto (case resultado of
+    Concedido -> hacia
+    Denegado  -> desde))
 moduloDeEvento (ConteoPersonas modulo _)      = Just (moduloTexto modulo)
 moduloDeEvento (LecturaTemperatura sensor _)  = Just (moduloTexto (moduloDeSensor sensor))
-moduloDeEvento (MensajeRadio _ _)             = Just "RAD"
+moduloDeEvento (MensajeRadio _ _ modulo _)     = fmap moduloTexto modulo
 moduloDeEvento _                              = Nothing
 
 puertaDeEvento :: TipoEvento -> Maybe Text
