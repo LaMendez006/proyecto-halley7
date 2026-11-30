@@ -1,5 +1,7 @@
 package halley.http;
 
+import halley.modelo.ResultadoCorreccion;
+import halley.modelo.Correccion;
 import com.fasterxml.jackson.databind.JsonNode;
 import halley.custodia.ResultadoVerificacion;
 import halley.modelo.Lote;
@@ -80,6 +82,17 @@ class ServidorHttpTest {
                 throw fallo;
             }
             return verificacion;
+        }
+        
+        final List<Correccion> correcciones = Collections.synchronizedList(new ArrayList<>());
+
+        @Override
+        public ResultadoCorreccion corregir(Correccion c) throws AlmacenException {
+            if (fallo != null) {
+                throw fallo;
+            }
+            correcciones.add(c);
+            return new ResultadoCorreccion("corr-" + correcciones.size(), c.evidenciaId(), correcciones.size(), 44);
         }
     }
 
@@ -316,5 +329,43 @@ class ServidorHttpTest {
     void integridadConBaseCaidaDa503() throws Exception {
         almacen.fallo = new AlmacenException("Base de datos no disponible", false, null);
         assertEquals(503, get("/integridad").statusCode());
+    }
+    
+    // ------------------------------------------------------------------
+    // POST /correcciones
+    // ------------------------------------------------------------------
+
+    private static final String CORRECCION = """
+            {"evidencia_id":"tarj-000004","campo":"ts_utc","valor_nuevo":"2041-06-14T01:17:33Z",
+             "motivo":"reloj del lector P4 adelantado 3 minutos","autor":"agencia-chile"}
+            """;
+
+    @Test
+    void correccionValidaSeGuardaComoVersion() throws Exception {
+        HttpResponse<String> r = post("/correcciones", CORRECCION);
+        assertEquals(200, r.statusCode());
+        assertEquals("{\"ok\":true,\"correccion_id\":\"corr-1\",\"evidencia_id\":\"tarj-000004\",\"version\":1,\"ultimo_seq\":44}",
+                r.body());
+        assertEquals("ts_utc", almacen.correcciones.get(0).campo());
+    }
+
+    @Test
+    void correccionDeUnCampoNoCorregibleDa400() throws Exception {
+        HttpResponse<String> r = post("/correcciones",
+                "{\"evidencia_id\":\"x\",\"campo\":\"crudo\",\"valor_nuevo\":\"y\",\"motivo\":\"m\",\"autor\":\"a\"}");
+        assertEquals(400, r.statusCode());
+        assertTrue(almacen.correcciones.isEmpty());
+    }
+
+    @Test
+    void correccionDeUnRegistroInexistenteDa400() throws Exception {
+        almacen.fallo = new AlmacenException("Dato rechazado por la base: no existe", true, null);
+        assertEquals(400, post("/correcciones", CORRECCION).statusCode());
+    }
+
+    @Test
+    void correccionConBaseCaidaDa503() throws Exception {
+        almacen.fallo = new AlmacenException("Base de datos no disponible", false, null);
+        assertEquals(503, post("/correcciones", CORRECCION).statusCode());
     }
 }
