@@ -435,6 +435,15 @@ main = hspec $ do
       fmap evTipo (eventoPorId "temp-000010" eventos) `shouldBe`
         Just (LecturaTemperatura TAlm (-6.3))
 
+    it "registra filas con epoch, sensor o celsius inválido" $ do
+      let (ps, es) = parseTemperatura
+            "epoch,sensor,celsius\nabc,T-ALM,1.0\n2254786200,T-X,1.0\n2254786200,T-ALM,xx"
+      length (filter ((== Corrupto) . pTipo) ps) `shouldBe` 3
+      length (filter ((== EstadoCorrupto) . evEstado) es) `shouldBe` 3
+      case eventoPorId "temp-000002" es of
+        Just e -> evTipo e `shouldBe` TemperaturaIlegible "abc,T-ALM,1.0"
+        Nothing -> expectationFailure "no se guardó la lectura corrupta"
+
     it "procesa el temperatura.csv real" $ do
       bytes <- BS.readFile "../data/entrada/temperatura.csv"
       case decodificarUtf8 bytes of
