@@ -43,7 +43,7 @@
   section { background: var(--papel); border: 1px solid var(--escarcha); border-radius: 6px; padding: 18px 20px; }
   section + section { margin-top: 20px; }
   h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
-  .lateral { position: sticky; top: 16px; }
+  .lateral { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
   .fila-controles { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; color: var(--tenue); }
   label { display: block; font-size: 13px; color: var(--tenue); margin: 10px 0 3px; }
   input, select, textarea, button { font: inherit; color: inherit; }
@@ -94,6 +94,9 @@
   .bien { color: var(--integra); font-weight: 600; }
   .vacio { color: var(--tenue); font-style: italic; }
   .pie { color: var(--tenue); font-size: 13px; margin-top: 10px; }
+
+  .alerta { border-left: 3px solid var(--posible); background: #fff4e0; padding: 8px 10px; margin-top: 10px; border-radius: 0 4px 4px 0; }
+  .alerta p { margin: 4px 0; }
 
   @media (max-width: 900px) {
     main { grid-template-columns: 1fr; padding: 16px; }
@@ -151,6 +154,12 @@
         <button type="submit" id="btn-preguntar">Preguntar</button>
       </form>
       <div id="respuesta"></div>
+    </section>
+
+    <section aria-labelledby="t-alertas">
+      <h2 id="t-alertas">Alertas</h2>
+      <p class="pie" style="margin-top:0" id="estado-alertas">Conectando…</p>
+      <div id="alertas"><p class="vacio">Cuando llegue evidencia que cambie la respuesta a una de sus preguntas, aparecerá aquí.</p></div>
     </section>
 
     <section aria-labelledby="t-integridad">
@@ -425,6 +434,56 @@ async function corregir(ev) {
 }
 
 /* ------------------------------------------------------------------ */
+/* Alertas (SSE): GET /alertas?investigador=...                        */
+/* ------------------------------------------------------------------ */
+
+let canal = null;
+
+/* Abre el canal de alertas del investigador escrito en el formulario.
+   EventSource se reconecta solo si el servidor se reinicia. */
+function conectarAlertas() {
+  const inv = $("investigador").value.trim();
+  if (!inv) return;
+  if (canal && canal.investigador === inv) return;
+  if (canal) canal.close();
+  canal = new EventSource("/alertas?investigador=" + encodeURIComponent(inv));
+  canal.investigador = inv;
+  canal.addEventListener("conectado", (ev) => {
+    const d = JSON.parse(ev.data);
+    $("estado-alertas").textContent = `Escuchando las alertas de ${d.investigador}.`;
+  });
+  canal.addEventListener("alerta", (ev) => mostrarAlerta(JSON.parse(ev.data)));
+  canal.onerror = () => { $("estado-alertas").textContent = "Sin conexión con el servidor; reintentando…"; };
+}
+
+function describirPregunta(p) {
+  switch (p.pregunta) {
+    case "quien_pudo_estar": return `¿Quién pudo estar en ${p.modulo} entre ${p.desde} y ${p.hasta}?`;
+    case "donde_pudo_estar": return `¿Dónde pudo estar ${p.persona} a las ${p.hora}?`;
+    case "quien_pudo_usar_tarjeta": return `¿Quién pudo usar ${p.tarjeta} a las ${p.hora}?`;
+    case "recorrido_posible": return `¿Era posible el recorrido de ${p.persona}?`;
+    default: return p.pregunta;
+  }
+}
+
+function mostrarAlerta(a) {
+  const caja = $("alertas");
+  if (caja.querySelector(".vacio")) caja.innerHTML = "";
+  const nombre = (r) => r.replaceAll("_", " ");
+  const div = document.createElement("div");
+  div.className = "alerta";
+  div.setAttribute("role", "status");
+  div.innerHTML = `<p><strong>${esc(describirPregunta(a.pregunta))}</strong></p>
+    <p>Cambió de <span class="resultado ${esc(a.antes.resultado)}">${esc(nombre(a.antes.resultado))}</span>
+       a <span class="resultado ${esc(a.ahora.resultado)}">${esc(nombre(a.ahora.resultado))}</span></p>
+    <p>${esc(a.ahora.razon)}</p>
+    ${a.evidencia_nueva.length ? "<p>Evidencia nueva:</p>" + botonesIds(a.evidencia_nueva) : ""}
+    <p class="pie">Consulta ${esc(a.consulta_nueva)}, snapshot ${a.snapshot_version}.</p>`;
+  caja.prepend(div);
+  cargarLinea();
+}
+
+/* ------------------------------------------------------------------ */
 $("tipo").addEventListener("change", mostrarCampos);
 $("form-pregunta").addEventListener("submit", preguntar);
 $("form-correccion").addEventListener("submit", corregir);
@@ -434,6 +493,8 @@ $("recargar").addEventListener("click", () => { cargarLinea(); cargarProblemas()
 mostrarCampos();
 cargarLinea();
 cargarProblemas();
+conectarAlertas();
+$("investigador").addEventListener("change", conectarAlertas);
 </script>
 </body>
 </html>
