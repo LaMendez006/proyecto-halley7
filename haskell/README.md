@@ -26,9 +26,12 @@ Ya están implementados y probados:
   como eventos corruptos.
 - `Parser.Energia`: lee `energia.json` y convierte lecturas de consumo,
   cortes y restablecimientos en eventos con hora UTC y módulos afectados.
+- `Parser.Radio`: une mensajes partidos en varias líneas, resuelve el
+  hablante y registra los alias `jefe` y `Luka`; una hora inválida deja el
+  mensaje como corrupto.
 
-Los parsers de las otras dos fuentes de evidencia, la validación de
-contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
+El parser de la fuente restante, la validación de contradicciones, la línea
+de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos
 
