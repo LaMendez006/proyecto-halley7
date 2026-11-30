@@ -66,6 +66,45 @@ HALLEY_ENV_FILE=config/halley-test.env ./run.sh
 
 Ver los logs en vivo: `tail -f logs/julia.log`.
 
+## Haskell (C1)
+
+El integrador lee los ocho archivos, genera la línea de tiempo y los
+problemas, y opcionalmente los envía a Java:
+
+```bash
+cd haskell
+cabal run halley-integrador -- ../data/entrada
+cabal run halley-integrador -- ../data/entrada --enviar
+```
+
+La salida queda en `salida/timeline.json` y `salida/problemas.json`.
+Si Smart App Control bloquea el ejecutable, se puede usar GHCi:
+
+```bash
+cabal exec ghci -- -isrc app/Main.hs -e main
+```
+
+## Informe del caso (C6)
+
+Julia genera el informe en `informe/informe.html`:
+
+```bash
+julia --project=julia julia/src/generar_informe.jl
+```
+
+Si Java no está arriba o todavía no expone `/problemas` y `/consultas`, se
+usa la salida de Haskell:
+
+```bash
+julia --project=julia julia/src/generar_informe.jl --offline
+```
+
+En este equipo, si Smart App Control bloquea paquetes de Julia:
+
+```bash
+julia --compiled-modules=no --project=julia julia/src/generar_informe.jl --offline
+```
+
 ## Pruebas por componente
 
 ```bash
@@ -75,6 +114,10 @@ julia --project=julia julia/test/runtests.jl         # Julia
 ( cd haskell && cabal test )                         # Haskell
 ./scripts/verificar_cadena.sh                        # integridad de la cadena de hashes
 ```
+
+Si Smart App Control bloquea los ejecutables recién compilados, usar las
+variantes con GHCi (`haskell/README.md`) y `--compiled-modules=no` para Julia
+(`julia/README.md`).
 
 ## Problemas comunes
 
