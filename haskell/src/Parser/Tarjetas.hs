@@ -9,6 +9,7 @@ module Parser.Tarjetas
   ( parseTarjetas
   ) where
 
+import Data.List (foldl')
 import qualified Data.Map.Strict as M
 import Data.Maybe (isNothing)
 import Data.Text (Text)

@@ -10,6 +10,7 @@ module Parser.Presencia
   ) where
 
 import Data.Char (isDigit)
+import Data.List (foldl')
 import Data.Text (Text)
 import qualified Data.Text as T
 import Text.Read (readMaybe)

@@ -10,8 +10,10 @@ module Parser.Radio
   ( parseRadio
   ) where
 
+import Data.List (foldl')
 import Data.Text (Text)
 import qualified Data.Text as T
+import Data.Time (UTCTime (..), secondsToDiffTime)
 import Tipos
 import Persona
 import Hora
@@ -92,6 +94,8 @@ parseGrupo tabla (n, primera : resto) =
           horaEv = case parseHHMMdospuntos diaDelCaso horaTxt of
             Right hora -> Exacta hora
             Left _     -> HoraDesconocida
+          modulo = moduloDeMensaje hablante mensaje
+          menciones = mencionesDeRadio mensaje
           incidencias = incidenciasDe horaEv persona hablante
           estado = estadoDe horaEv persona
           problemasNuevos =
@@ -110,7 +114,7 @@ parseGrupo tabla (n, primera : resto) =
             , evHoraOriginal = horaTxt
             , evPersonaTexto = Just hablante
             , evPersona = Just persona
-            , evTipo = MensajeRadio hablante mensaje
+            , evTipo = MensajeRadio hablante mensaje modulo menciones
             , evEstado = estado
             , evCrudo = crudo
             }
@@ -183,6 +187,84 @@ aliasRegistrable :: Text -> Bool
 aliasRegistrable hablante =
   normalizarNombre hablante `elem`
     ["jefe", "luka", "irene", "doc", "la doctora"]
+
+-- | El mensaje no ubica al hablante por defecto. Solo Petrov, que es el
+-- radiooperador, está en RAD; los demás necesitan decirlo en el texto.
+moduloDeMensaje :: Text -> Text -> Maybe Modulo
+moduloDeMensaje hablante mensaje
+  | normalizarNombre hablante == "petrov" = Just RAD
+  | otherwise = ubicacionPorTexto (normalizarNombre mensaje)
+
+ubicacionPorTexto :: Text -> Maybe Modulo
+ubicacionPorTexto n
+  | any (`T.isInfixOf` n)
+      [ "voy para dormitorios"
+      , "voy para el dormitorio"
+      , "estoy en dormitorios"
+      , "estoy en el dormitorio"
+      ] = Just DOR
+  | any (`T.isInfixOf` n)
+      [ "voy para el comedor"
+      , "estoy en el comedor"
+      ] = Just COM
+  | any (`T.isInfixOf` n)
+      [ "voy para laboratorio a"
+      , "voy para el laboratorio a"
+      , "estoy en laboratorio a"
+      , "estoy en el laboratorio a"
+      ] = Just LabA
+  | any (`T.isInfixOf` n)
+      [ "voy para laboratorio b"
+      , "voy para el laboratorio b"
+      , "estoy en laboratorio b"
+      , "estoy en el laboratorio b"
+      ] = Just LabB
+  | any (`T.isInfixOf` n)
+      [ "voy para generadores"
+      , "voy para los generadores"
+      , "estoy en generadores"
+      , "estoy en los generadores"
+      ] = Just GEN
+  | any (`T.isInfixOf` n)
+      [ "voy para radio"
+      , "voy para la radio"
+      , "estoy en radio"
+      , "estoy en la radio"
+      ] = Just RAD
+  | any (`T.isInfixOf` n)
+      [ "voy para el almacen"
+      , "estoy en el almacen"
+      ] = Just ALM
+  | any (`T.isInfixOf` n)
+      [ "voy para el exterior"
+      , "estoy en el exterior"
+      ] = Just EXT
+  | otherwise = Nothing
+
+-- | Menciones que Prolog convierte en posiciones de otras personas.
+-- El mensaje de 02:24 habla de lo que pasó "a la una y media".
+mencionesDeRadio :: Text -> [Mencion]
+mencionesDeRadio mensaje =
+  doctoraEnB ++ ireneEnGeneradores
+  where
+    n = normalizarNombre mensaje
+
+    doctoraEnB =
+      [ Mencion (Just "la doctora") Nothing (Just LabB) Nothing 0
+      | "la doctora" `T.isInfixOf` n
+      , " en el b" `T.isInfixOf` n
+      ]
+
+    ireneEnGeneradores =
+      [ Mencion (Just "Irene") (Just (PersonaId "valcarcel")) (Just GEN)
+          (Just (horaDelDia 1 30)) 10
+      | "la deje en generadores" `T.isInfixOf` n
+      ]
+
+horaDelDia :: Int -> Int -> UTCTime
+horaDelDia h m =
+  UTCTime diaDelCaso
+    (secondsToDiffTime (fromIntegral (h * 3600 + m * 60 :: Int)))
 
 idEvento :: Int -> Text
 idEvento n = "rad-" <> pad6 n

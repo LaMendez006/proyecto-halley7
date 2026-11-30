@@ -87,14 +87,14 @@ esRestablecida e =
 esRadioCon :: Text -> Evento -> Bool
 esRadioCon frase e =
   case evTipo e of
-    MensajeRadio _ mensaje -> contiene frase mensaje
-    _                      -> False
+    MensajeRadio _ mensaje _ _ -> contiene frase mensaje
+    _                          -> False
 
 esBitacoraCon :: Text -> Evento -> Bool
 esBitacoraCon frase e =
   case evTipo e of
-    NotaBitacora nota -> contiene frase nota
-    _                 -> False
+    NotaBitacora nota _ _ -> contiene frase nota
+    _                     -> False
 
 accesoConcedido :: Evento -> Maybe (PersonaId, Puerta)
 accesoConcedido e =

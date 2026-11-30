@@ -19,7 +19,7 @@ module Referencia
   ) where
 
 import Data.Either (partitionEithers)
-import Data.List (nub, sort)
+import Data.List (foldl', nub, sort)
 import Data.Maybe (listToMaybe)
 import qualified Data.Set as S
 import Data.Text (Text)

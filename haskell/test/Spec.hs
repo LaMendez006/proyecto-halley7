@@ -35,6 +35,9 @@ import Integrador
 del14 :: Integer -> Integer -> Integer -> UTCTime
 del14 h m s = UTCTime (fromGregorian 2041 6 14) (secondsToDiffTime (h * 3600 + m * 60 + s))
 
+del12 :: Integer -> Integer -> Integer -> UTCTime
+del12 h m s = UTCTime (fromGregorian 2041 6 12) (secondsToDiffTime (h * 3600 + m * 60 + s))
+
 personalCSV :: Text
 personalCSV = T.unlines
   [ "tarjeta,nombre,cargo,accesos"
@@ -198,6 +201,12 @@ eventoPorId eid = find ((== eid) . evId)
 
 problemaPorTipo :: TipoProblema -> [Problema] -> Maybe Problema
 problemaPorTipo tipo = find ((== tipo) . pTipo)
+
+mencionesDeEvento :: Evento -> [Value]
+mencionesDeEvento e =
+  case campo "datos" (eventoAJson e) >>= campo "menciones" of
+    Just (Array xs) -> toList xs
+    _               -> []
 
 main :: IO ()
 main = hspec $ do
@@ -363,6 +372,8 @@ main = hspec $ do
     it "conserva el DENEGADO como evento válido" $ do
       let encontrado = eventoPorId "tarj-000013" eventos
       fmap evEstado encontrado `shouldBe` Just EstadoValido
+      fmap (campo "modulo" . eventoAJson) encontrado `shouldBe`
+        Just (Just (String "LAB-B"))
       case fmap evTipo encontrado of
         Just (AccesoTarjeta _ _ _ _ Denegado) -> pure ()
         otro -> expectationFailure ("tipo inesperado: " ++ show otro)
@@ -600,7 +611,7 @@ main = hspec $ do
     it "une el mensaje partido en dos líneas" $ do
       case eventoPorId "rad-000002" eventos of
         Just e -> case evTipo e of
-          MensajeRadio hablante mensaje -> do
+          MensajeRadio hablante mensaje _ _ -> do
             hablante `shouldBe` "Petrov"
             mensaje `shouldSatisfy` T.isSuffixOf "cena."
           otro -> expectationFailure ("tipo inesperado: " ++ show otro)
@@ -619,6 +630,33 @@ main = hspec $ do
     it "resuelve Luka como Petrov" $
       fmap evPersona (eventoPorId "rad-000010" eventos) `shouldBe`
         Just (Just (Conocida (PersonaId "petrov")))
+
+    it "no pone RAD a todos los hablantes" $ do
+      let moduloDe e = campo "modulo" (eventoAJson e)
+      fmap moduloDe (eventoPorId "rad-000004" eventos) `shouldBe` Just (Just Null)
+      fmap moduloDe (eventoPorId "rad-000005" eventos) `shouldBe`
+        Just (Just (String "DOR"))
+      fmap moduloDe (eventoPorId "rad-000009" eventos) `shouldBe` Just (Just Null)
+      fmap moduloDe (eventoPorId "rad-000002" eventos) `shouldBe`
+        Just (Just (String "RAD"))
+      fmap moduloDe (eventoPorId "rad-000010" eventos) `shouldBe` Just (Just Null)
+
+    it "menciona a la doctora en LAB-B desde 00:52" $ do
+      let menciones = maybe [] mencionesDeEvento (eventoPorId "rad-000002" eventos)
+      map (campo "persona_texto") menciones `shouldContain`
+        [Just (String "la doctora")]
+      map (campo "modulo") menciones `shouldContain`
+        [Just (String "LAB-B")]
+
+    it "menciona a Irene en GEN a la 01:30" $ do
+      let menciones = maybe [] mencionesDeEvento (eventoPorId "rad-000009" eventos)
+      case find ((== Just (String "Irene")) . campo "persona_texto") menciones of
+        Just mencion -> do
+          campo "modulo" mencion `shouldBe` Just (String "GEN")
+          campo "ts_utc" mencion `shouldBe`
+            Just (String "2041-06-14T01:30:00Z")
+          campo "ts_margen_min" mencion `shouldBe` Just (Number 10)
+        Nothing -> expectationFailure "falta la mención de Irene en GEN"
 
     it "deja doc como hablante ambiguo" $ do
       let (ps, es) = parseRadio tabla "[01:27] doc: revisar a Kimura"
@@ -661,15 +699,32 @@ main = hspec $ do
     it "une la entrada partida en dos líneas" $
       case eventoPorId "bit-000002" eventos of
         Just e -> case evTipo e of
-          NotaBitacora texto ->
+          NotaBitacora texto _ _ ->
             texto `shouldSatisfy` T.isSuffixOf "tormenta."
           otro -> expectationFailure ("tipo inesperado: " ++ show otro)
         Nothing -> expectationFailure "no se leyó la entrada del 12/06"
 
-    it "deja la entrada del 12/06 sin hora exacta" $ do
+    it "guarda la fecha del 12/06 como aproximada" $ do
       let encontrado = eventoPorId "bit-000002" eventos
-      fmap evHora encontrado `shouldBe` Just HoraDesconocida
+      fmap evHora encontrado `shouldBe`
+        Just (Aproximada (del12 12 0 0) 720)
       fmap evEstado encontrado `shouldBe` Just EstadoValido
+
+    it "guarda el dato de la tarjeta perdida de Petrov" $
+      case eventoPorId "bit-000002" eventos of
+        Just e -> do
+          let datos = campo "datos" (eventoAJson e)
+          (campo "tarjeta_perdida" =<< datos) `shouldBe`
+            Just (String "LP-04")
+          (campo "perdida_desde" =<< datos) `shouldBe`
+            Just (String "2041-06-12T00:00:00Z")
+        Nothing -> expectationFailure "no se leyó la entrada del 12/06"
+
+    it "menciona a Okafor, doc y Kimura en el comedor" $ do
+      let menciones = maybe [] mencionesDeEvento (eventoPorId "bit-000006" eventos)
+      map (campo "persona_texto") menciones `shouldMatchList`
+        [Just (String "Okafor"), Just (String "doc"), Just (String "Kimura")]
+      map (campo "modulo") menciones `shouldSatisfy` all (== Just (String "COM"))
 
     it "no inventa una persona para la nota" $
       fmap evPersona (eventoPorId "bit-000002" eventos) `shouldBe` Just Nothing
@@ -771,10 +826,9 @@ main = hspec $ do
       length eventos `shouldBe` 56
       eventoPorId "tarj-000008" eventos `shouldBe` Nothing
 
-    it "ordena por UTC y deja las notas sin hora al final" $ do
-      fmap evId (listToMaybe eventos) `shouldBe` Just "tarj-000002"
-      map evId (drop (length eventos - 2) eventos) `shouldBe`
-        ["bit-000002", "bit-000004"]
+    it "ordena por UTC e incluye las notas de días previos" $ do
+      fmap evId (listToMaybe eventos) `shouldBe` Just "bit-000002"
+      fmap evId (listToMaybe (reverse eventos)) `shouldBe` Just "bit-000008"
 
     it "ubica la nota aproximada de 01:50 antes de radio 02:00" $ do
       let ids = map evId eventos

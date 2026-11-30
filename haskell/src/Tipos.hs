@@ -4,7 +4,8 @@
 module Tipos
   ( Fuente (..), Modulo (..), Puerta (..), Tarjeta (..), Sensor (..)
   , ResultadoAcceso (..), PersonaId (..), Persona (..), HoraEvidencia (..)
-  , Origen (..), TipoEvento (..), EstadoEvento (..), Evento (..)
+  , Origen (..), Mencion (..), DatoPerdida (..)
+  , TipoEvento (..), EstadoEvento (..), Evento (..)
   , Severidad (..), TipoProblema (..), Problema (..)
   , fuenteTexto, fuenteDesdeTexto
   , moduloTexto, moduloDesdeTexto, moduloDeSensor
@@ -55,6 +56,22 @@ data HoraEvidencia
 data Origen = Archivo | Vivo | Derivada
   deriving (Eq, Ord, Show, Enum, Bounded)
 
+-- | Una persona mencionada dentro de un mensaje o una nota.
+-- Prolog la convierte en un evento derivado con el mismo id del padre.
+data Mencion = Mencion
+  { mPersonaTexto :: Maybe Text
+  , mPersonaId    :: Maybe PersonaId
+  , mModulo       :: Maybe Modulo
+  , mHora         :: Maybe UTCTime
+  , mMargenMin    :: Int
+  } deriving (Eq, Show)
+
+-- | Dato de pérdida de una tarjeta reportado en la bitácora.
+data DatoPerdida = DatoPerdida
+  { dpTarjeta :: Tarjeta
+  , dpDesde   :: UTCTime
+  } deriving (Eq, Show)
+
 -- | Qué pasó. Cada constructor trae solo los datos que le corresponden.
 data TipoEvento
   = AccesoTarjeta Tarjeta Puerta Modulo Modulo ResultadoAcceso
@@ -68,8 +85,8 @@ data TipoEvento
   | CorteEnergia [Modulo] (Maybe Text)
   | EnergiaRestablecida
   | ConsumoElectrico [(Modulo, Double)]
-  | MensajeRadio Text Text
-  | NotaBitacora Text
+  | MensajeRadio Text Text (Maybe Modulo) [Mencion]
+  | NotaBitacora Text (Maybe DatoPerdida) [Mencion]
   deriving (Eq, Show)
 
 data EstadoEvento
