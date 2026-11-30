@@ -48,7 +48,8 @@ function main()
               historico = lecturas_historicas(joinpath(RAIZ, "data", "entrada", "temperatura.csv")),
               velocidad = parse(Float64, get(ENV, "HALLEY_SIM_VELOCIDAD", "60")))
 
-    servicio = Servicio(cola, DetectorAnomalias(), reenvio; simulador = sim)
+    tarjetas = tarjetas_de_personal(joinpath(RAIZ, "data", "entrada", "personal.csv"))
+    servicio = Servicio(cola, DetectorAnomalias(), reenvio; simulador = sim, tarjetas = tarjetas)
     iniciar_receptor(servicio, host, puerto)
     @info "Receptor Julia escuchando en http://$host:$puerto (reenvía a $(reenvio.url))"
 

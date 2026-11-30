@@ -32,6 +32,19 @@ using Dates
     @test et["tipo"] == "acceso_tarjeta" && et["tarjeta"] == "MR-03"
     @test et["datos"]["desde"] == "RAD" && et["datos"]["resultado"] == "OK"
 
+    # Tarjeta desconocida: evento sospechoso + problema que lo cita
+    conocidas = tarjetas_de_personal(joinpath(@__DIR__, "..", "..", "data", "entrada", "personal.csv"))
+    @test "IV-07" in conocidas && length(conocidas) == 6
+    @test length(a_registros(t, conocidas)) == 1                 # MR-03 sí existe
+    x = leer_lectura(Dict("tipo" => "tarjeta", "tarjeta" => "XX-99", "puerta" => "P8", "desde" => "ALM",
+                          "hacia" => "EXT", "resultado" => "OK", "ts_utc" => "2041-06-14T03:05:00Z"))
+    evx, prx = a_registros(x, conocidas)
+    @test evx["tarjeta"] === nothing && evx["estado"] == "sospechoso"
+    @test evx["datos"]["tarjeta_leida"] == "XX-99"
+    @test es_problema(prx) && !es_problema(evx)
+    @test prx["tipo"] == "tarjeta_sospechosa" && prx["evidencia"] == [evx["id"]]
+    @test length(a_registros(x, nothing)) == 1                   # sin validar
+
     # Lecturas mal formadas: error claro, nunca una excepción rara
     @test_throws ErrorLectura leer_lectura("esto no es json")
     @test_throws ErrorLectura leer_lectura("""{"sensor":"T-XYZ","ts_utc":"2041-06-14T01:55:00Z","valor":1}""")

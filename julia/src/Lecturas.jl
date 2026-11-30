@@ -25,7 +25,8 @@ using Dates
 using JSON3
 
 export Lectura, LecturaTemperatura, LecturaPresencia, LecturaTarjeta,
-       leer_lectura, id_lectura, a_evento, a_dict, ErrorLectura
+       leer_lectura, id_lectura, a_evento, a_registros, a_dict, ErrorLectura,
+       es_problema, tarjetas_de_personal
 
 abstract type Lectura end
 
@@ -189,6 +190,51 @@ function a_evento(l::Lectura)
         "estado"       => "valido",
         "crudo"        => JSON3.write(a_dict(l)))
     merge!(ev, campos_evento(l))
+end
+
+# --------------------------------------------------------------------
+# 4. Lectura -> registros para la cola (evento y, si hace falta, problema)
+#
+#  Una tarjeta que no está en personal.csv NO se descarta ni se deja que
+#  la base la rechace: se guarda como evento SOSPECHOSO, con la tarjeta
+#  leída en datos.tarjeta_leida (la columna tarjeta queda null, porque
+#  tiene llave foránea a la tabla tarjetas) y un PROBLEMA
+#  "tarjeta_sospechosa" que apunta a ese evento. Así queda en la cadena
+#  de custodia y Prolog la ve (acordado con Integrante 2).
+# --------------------------------------------------------------------
+"""
+    a_registros(lectura, tarjetas_conocidas) -> Vector{Dict}
+
+Lo que entra a la cola por una lectura: su evento y, si la tarjeta es
+desconocida, también un problema. `nothing` = no se validan tarjetas.
+"""
+a_registros(l::Lectura, _) = [a_evento(l)]
+
+function a_registros(l::LecturaTarjeta, conocidas)
+    ev = a_evento(l)
+    (conocidas === nothing || l.tarjeta in conocidas) && return [ev]
+    ev["tarjeta"] = nothing
+    ev["estado"] = "sospechoso"
+    ev["datos"]["tarjeta_leida"] = l.tarjeta
+    problema = Dict{String,Any}(
+        "registro"    => "problema",          # marca interna; Reenvio la quita
+        "id"          => "prob-" * ev["id"],
+        "fuente"      => "vivo",
+        "tipo"        => "tarjeta_sospechosa",
+        "descripcion" => "Tarjeta $(l.tarjeta) leída en $(l.puerta) no está en personal.csv",
+        "crudo"       => ev["crudo"],
+        "severidad"   => "media",
+        "evidencia"   => [ev["id"]])
+    [ev, problema]
+end
+
+"¿Es un problema (y no un evento)? Lo usa Reenvio para armar el lote."
+es_problema(r::AbstractDict) = get(r, "registro", nothing) == "problema"
+
+"Los códigos de tarjeta de personal.csv (primera columna)."
+function tarjetas_de_personal(ruta::AbstractString)
+    Set{String}(String(strip(first(split(l, ',')))) for l in Iterators.drop(eachline(ruta), 1)
+                if !isempty(strip(l)))
 end
 
 end # module
