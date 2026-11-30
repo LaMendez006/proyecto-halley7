@@ -35,8 +35,11 @@ Ya están implementados y probados:
 - `Validacion`: cruza los eventos y registra contradicciones con los ids de
   la evidencia: corte, restablecimiento, RAD con baterías y accesos
   concedidos sin permiso. No modifica los eventos.
+- `Timeline`: ordena los eventos por UTC, agrupa por módulo y persona,
+  deja las notas sin hora al final y marca la ventana sin datos del apagón
+  (01:40–02:15). También serializa la línea de tiempo a JSON.
 
-La línea de tiempo y la CLI llegan en las siguientes ramas.
+La CLI y el envío a Java llegan en la siguiente rama.
 
 ## Comandos
 
