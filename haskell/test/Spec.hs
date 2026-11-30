@@ -23,6 +23,7 @@ import Parser.Tarjetas
 import Parser.Presencia
 import Parser.Temperatura
 import Parser.Energia
+import Parser.Radio
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -126,6 +127,20 @@ energiaJSON = T.unlines
   , "                     \"LAB-B\": 0.9, \"GEN\": 4.8, \"RAD\": 1.3, \"ALM\": 0.4}}"
   , "  ]"
   , "}"
+  ]
+
+radioTXT :: Text
+radioTXT = T.unlines
+  [ "TRANSCRIPCIÓN AUTOMÁTICA - CONSOLA DE RADIO HALLEY-7 - 14/06/2041"
+  , "[00:52] Petrov: Okafor, aquí radio. La doctora sigue en el B, dice que no la esperen para la"
+  , "cena."
+  , "[01:27] Okafor: Doc, ¿puedes revisar a Kimura? Tiene fiebre."
+  , "[01:28] Vidal: Voy para dormitorios."
+  , "[01:47] Petrov: Se fue la luz. Otra vez."
+  , "[02:00] Petrov: Okafor, ¿me copias? Sigo sin luz aquí en radio."
+  , "[02:23] jefe: Volvió la energía. ¿Alguien ha visto a Irene?"
+  , "[02:24] Marta Ruiz: La dejé en generadores a la una y media. Estaba bien."
+  , "[02:31] Luka: Durante el corte escuché la puerta exterior. Pensé que era el viento."
   ]
 
 eventoEjemplo :: Evento
@@ -545,6 +560,69 @@ main = hspec $ do
           let (ps, es) = parseEnergia contenido
           length es `shouldBe` 4
           ps `shouldBe` []
+
+  describe "Parser.Radio" $ do
+    let tabla = construirIdentidad personasBase
+        (problemas, eventos) = parseRadio tabla radioTXT
+
+    it "lee 8 mensajes y registra los alias jefe y Luka" $ do
+      length eventos `shouldBe` 8
+      map pTipo problemas `shouldMatchList` [AliasUsado, AliasUsado]
+      map pEvidencia problemas `shouldMatchList`
+        [["rad-000008"], ["rad-000010"]]
+
+    it "une el mensaje partido en dos líneas" $ do
+      case eventoPorId "rad-000002" eventos of
+        Just e -> case evTipo e of
+          MensajeRadio hablante mensaje -> do
+            hablante `shouldBe` "Petrov"
+            mensaje `shouldSatisfy` T.isSuffixOf "cena."
+          otro -> expectationFailure ("tipo inesperado: " ++ show otro)
+        Nothing -> expectationFailure "no se leyó el mensaje de 00:52"
+
+    it "convierte la hora del mensaje a UTC" $
+      fmap evHora (eventoPorId "rad-000004" eventos) `shouldBe`
+        Just (Exacta (del14 1 27 0))
+
+    it "resuelve jefe como Okafor" $ do
+      let encontrado = eventoPorId "rad-000008" eventos
+      fmap evPersona encontrado `shouldBe`
+        Just (Just (Conocida (PersonaId "okafor")))
+      fmap evEstado encontrado `shouldBe` Just EstadoValido
+
+    it "resuelve Luka como Petrov" $
+      fmap evPersona (eventoPorId "rad-000010" eventos) `shouldBe`
+        Just (Just (Conocida (PersonaId "petrov")))
+
+    it "deja doc como hablante ambiguo" $ do
+      let (ps, es) = parseRadio tabla "[01:27] doc: revisar a Kimura"
+      map pTipo ps `shouldContain` [AliasAmbiguo]
+      fmap evEstado (eventoPorId "rad-000001" es) `shouldBe`
+        Just EstadoAmbiguo
+
+    it "registra una hora de radio inválida" $ do
+      let (ps, es) = parseRadio tabla "[99:99] Petrov: hola"
+      map pTipo ps `shouldContain` [HoraFormatoRaro]
+      fmap evHora (eventoPorId "rad-000001" es) `shouldBe`
+        Just HoraDesconocida
+      fmap evEstado (eventoPorId "rad-000001" es) `shouldBe`
+        Just EstadoCorrupto
+
+    it "registra un hablante desconocido" $ do
+      let (ps, es) = parseRadio tabla "[01:00] Nadie: hola"
+      map pTipo ps `shouldContain` [Corrupto]
+      fmap evEstado (eventoPorId "rad-000001" es) `shouldBe`
+        Just EstadoSospechoso
+
+    it "procesa el radio.txt real" $ do
+      bytes <- BS.readFile "../data/entrada/radio.txt"
+      case decodificarUtf8 bytes of
+        Left errorDecodificacion ->
+          expectationFailure (T.unpack errorDecodificacion)
+        Right contenido -> do
+          let (ps, es) = parseRadio tabla contenido
+          length es `shouldBe` 8
+          length ps `shouldBe` 2
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do
