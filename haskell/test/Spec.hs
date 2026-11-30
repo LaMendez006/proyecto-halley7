@@ -6,6 +6,7 @@ import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as BS
 import Data.Either (isLeft)
+import Data.Foldable (toList)
 import Data.List (elemIndex, find)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, listToMaybe)
@@ -785,6 +786,17 @@ main = hspec $ do
       M.member RAD (tlPorModulo timeline) `shouldBe` True
       M.member (PersonaId "valcarcel") (tlPorPersona timeline) `shouldBe` True
       M.member (PersonaId "petrov") (tlPorPersona timeline) `shouldBe` True
+
+    it "serializa eventos, intervalos y agrupaciones" $ do
+      let json = timelineAJson timeline
+      case campo "eventos" json of
+        Just (Array xs) -> length (toList xs) `shouldBe` 56
+        otro -> expectationFailure ("eventos inesperado: " ++ show otro)
+      case campo "sin_datos" json of
+        Just (Array xs) -> length (toList xs) `shouldBe` 1
+        otro -> expectationFailure ("sin_datos inesperado: " ++ show otro)
+      (campo "ALM" =<< campo "por_modulo" json) `shouldSatisfy` isJust
+      (campo "valcarcel" =<< campo "por_persona" json) `shouldSatisfy` isJust
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do
