@@ -22,6 +22,7 @@ import Codificacion
 import Parser.Tarjetas
 import Parser.Presencia
 import Parser.Temperatura
+import Parser.Energia
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -106,6 +107,25 @@ temperaturaCSV = T.unlines
   , "2254788600,T-EXT,-39.3"
   , "2254789200,T-ALM,-7.4"
   , "2254789200,T-EXT,-39.2"
+  ]
+
+energiaJSON :: Text
+energiaJSON = T.unlines
+  [ "{"
+  , "  \"estacion\": \"Halley-7\","
+  , "  \"registros\": ["
+  , "    {\"ts\": \"2041-06-14T01:30:00\", \"tipo\": \"lectura\","
+  , "     \"consumo_kw\": {\"COM\": 2.1, \"DOR\": 1.4, \"LAB-A\": 0.3,"
+  , "                     \"LAB-B\": 0.9, \"GEN\": 5.2, \"RAD\": 1.1, \"ALM\": 0.2}},"
+  , "    {\"ts\": \"2041-06-14T01:40:00\", \"tipo\": \"corte\","
+  , "     \"afecta\": [\"COM\", \"DOR\", \"LAB-A\", \"LAB-B\", \"GEN\", \"ALM\"],"
+  , "     \"nota\": \"RAD continua con baterias\"},"
+  , "    {\"ts\": \"2041-06-14T02:15:00\", \"tipo\": \"restablecido\"},"
+  , "    {\"ts\": \"2041-06-14T02:20:00\", \"tipo\": \"lectura\","
+  , "     \"consumo_kw\": {\"COM\": 2.3, \"DOR\": 1.2, \"LAB-A\": 0.6,"
+  , "                     \"LAB-B\": 0.9, \"GEN\": 4.8, \"RAD\": 1.3, \"ALM\": 0.4}}"
+  , "  ]"
+  , "}"
   ]
 
 eventoEjemplo :: Evento
@@ -452,6 +472,49 @@ main = hspec $ do
         Right contenido -> do
           let (ps, es) = parseTemperatura contenido
           length es `shouldBe` 14
+          ps `shouldBe` []
+
+  describe "Parser.Energia" $ do
+    let (problemas, eventos) = parseEnergia energiaJSON
+
+    it "lee 4 registros sin problemas" $ do
+      length eventos `shouldBe` 4
+      problemas `shouldBe` []
+
+    it "lee la lectura de consumo de 01:30" $ do
+      let encontrado = eventoPorId "ene-000001" eventos
+      fmap evHora encontrado `shouldBe` Just (Exacta (del14 1 30 0))
+      case fmap evTipo encontrado of
+        Just (ConsumoElectrico pares) -> do
+          length pares `shouldBe` 7
+          (COM, 2.1) `elem` pares `shouldBe` True
+          (RAD, 1.1) `elem` pares `shouldBe` True
+        otro -> expectationFailure ("tipo inesperado: " ++ show otro)
+
+    it "lee el corte con sus módulos y la nota" $ do
+      let encontrado = eventoPorId "ene-000002" eventos
+      fmap evHora encontrado `shouldBe` Just (Exacta (del14 1 40 0))
+      fmap evTipo encontrado `shouldBe`
+        Just (CorteEnergia [COM, DOR, LabA, LabB, GEN, ALM]
+                (Just "RAD continua con baterias"))
+
+    it "lee el restablecimiento de 02:15" $ do
+      let encontrado = eventoPorId "ene-000003" eventos
+      fmap evHora encontrado `shouldBe` Just (Exacta (del14 2 15 0))
+      fmap evTipo encontrado `shouldBe` Just EnergiaRestablecida
+
+    it "lee la lectura de 02:20" $
+      fmap evHora (eventoPorId "ene-000004" eventos) `shouldBe`
+        Just (Exacta (del14 2 20 0))
+
+    it "procesa el energia.json real" $ do
+      bytes <- BS.readFile "../data/entrada/energia.json"
+      case decodificarUtf8 bytes of
+        Left errorDecodificacion ->
+          expectationFailure (T.unpack errorDecodificacion)
+        Right contenido -> do
+          let (ps, es) = parseEnergia contenido
+          length es `shouldBe` 4
           ps `shouldBe` []
 
   describe "Json" $ do
