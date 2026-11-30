@@ -38,12 +38,32 @@ Ya están implementados y probados:
 - `Timeline`: ordena los eventos por UTC, agrupa por módulo y persona,
   deja las notas sin hora al final y marca la ventana sin datos del apagón
   (01:40–02:15). También serializa la línea de tiempo a JSON.
+- `Integrador`: recibe los ocho archivos, ejecuta los parsers, la
+  validación y la línea de tiempo, y deja todo listo para escribir o enviar.
 
-La CLI y el envío a Java llegan en la siguiente rama.
-
-## Comandos
+## Uso
 
 Desde `haskell/`:
+
+```bash
+# Genera ../salida/timeline.json y ../salida/problemas.json
+cabal run halley-integrador -- ../data/entrada
+
+# Además envía el lote a Java en http://127.0.0.1:8080/evidencia
+cabal run halley-integrador -- ../data/entrada --enviar
+```
+
+Opciones: `--entrada DIR`, `--salida DIR`, `--java URL`, `--enviar`,
+`--ayuda`.
+
+Si Smart App Control bloquea el ejecutable, se puede ejecutar el mismo flujo
+desde GHCi:
+
+```bash
+cabal exec ghci -- -isrc app/Main.hs -e main
+```
+
+## Comandos de prueba
 
 ```bash
 cabal build all
@@ -53,9 +73,9 @@ cabal exec ghci -- -isrc test/Spec.hs -e main
 `cabal test` también funciona, pero en este equipo Smart App Control bloquea
 el ejecutable de pruebas recién compilado; por eso se usa GHCi.
 
-Las pruebas cubren la conversión de epoch, los formatos de hora, la
-resolución de alias (incluidos `doc` y `la doctora` como ambiguos), los
-permisos, los CSV de referencia y el JSON que espera Java.
+Las pruebas cubren los parsers, la identidad, las contradicciones, la línea
+de tiempo y el lote que espera Java. Sobre los ocho archivos reales se
+obtienen 57 eventos, 13 problemas y 56 eventos en la línea de tiempo.
 
 ## Decodificación de los archivos
 

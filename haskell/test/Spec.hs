@@ -29,6 +29,7 @@ import Parser.Radio
 import Parser.Bitacora
 import Validacion
 import Timeline
+import Integrador
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -381,6 +382,13 @@ main = hspec $ do
       map pTipo ps `shouldContain` [Corrupto]
       fmap evHora (eventoPorId "tarj-000002" es) `shouldBe`
         Just HoraDesconocida
+
+    it "no guarda el CR de Windows en la línea cruda" $ do
+      let (_, es) = parseTarjetas tabla
+            "fecha_hora,tarjeta,puerta,desde,hacia,resultado\r\n\
+            \2041-06-14T00:12:04,IV-07,P2,DOR,LAB-A,OK\r\n"
+      fmap evCrudo (eventoPorId "tarj-000002" es) `shouldBe`
+        Just "2041-06-14T00:12:04,IV-07,P2,DOR,LAB-A,OK"
 
     it "procesa el tarjetas.csv real" $ do
       bytes <- BS.readFile "../data/entrada/tarjetas.csv"
@@ -797,6 +805,42 @@ main = hspec $ do
         otro -> expectationFailure ("sin_datos inesperado: " ++ show otro)
       (campo "ALM" =<< campo "por_modulo" json) `shouldSatisfy` isJust
       (campo "valcarcel" =<< campo "por_persona" json) `shouldSatisfy` isJust
+
+  describe "Integrador" $ do
+    let entradas = Entradas
+          { eTarjetas = tarjetasCSV
+          , eRadio = radioTXT
+          , eEnergia = energiaJSON
+          , ePresencia = presenciaCSV
+          , eTemperatura = temperaturaCSV
+          , eBitacora = bitacoraTXT
+          , ePersonal = personalCSV
+          , eEstacion = estacionCSV
+          }
+        resultado = procesar entradas
+
+    it "procesa los ocho archivos" $ do
+      length (rEventos resultado) `shouldBe` 57
+      length (rProblemas resultado) `shouldBe` 13
+      length (tlEventos (rTimeline resultado)) `shouldBe` 56
+
+    it "junta problemas de parsers y contradicciones" $ do
+      let tipos = map pTipo (rProblemas resultado)
+      length (filter (== Contradiccion) tipos) `shouldBe` 3
+      tipos `shouldSatisfy` \ts ->
+        all (`elem` ts)
+          [ Duplicado, Corrupto, TarjetaSospechosa, SeparadorDistinto
+          , ModuloNombreAlterno, AliasUsado, AliasAmbiguo
+          ]
+
+    it "arma el lote que espera Java" $ do
+      let lote = loteAJson (rEventos resultado) (rProblemas resultado)
+      case campo "eventos" lote of
+        Just (Array xs) -> length (toList xs) `shouldBe` 57
+        otro -> expectationFailure ("eventos inesperado: " ++ show otro)
+      case campo "problemas" lote of
+        Just (Array xs) -> length (toList xs) `shouldBe` 13
+        otro -> expectationFailure ("problemas inesperado: " ++ show otro)
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do
