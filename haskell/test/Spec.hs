@@ -335,6 +335,12 @@ main = hspec $ do
       fmap evTipo (eventoPorId "pres-000002" eventos) `shouldBe`
         Just (ConteoPersonas COM 1)
 
+    it "normaliza LAB_B y cita el evento" $ do
+      let encontrado = eventoPorId "pres-000005" eventos
+      fmap evTipo encontrado `shouldBe` Just (ConteoPersonas LabB 0)
+      fmap pEvidencia (problemaPorTipo ModuloNombreAlterno problemas) `shouldBe`
+        Just ["pres-000005"]
+
     it "conserva la fila SIN_ENERGIA como evento" $ do
       let encontrado = eventoPorId "pres-000009" eventos
       fmap evTipo encontrado `shouldBe` Just PresenciaSinEnergia
@@ -343,6 +349,35 @@ main = hspec $ do
     it "lee el bloque de 02.20" $
       fmap evTipo (eventoPorId "pres-000010" eventos) `shouldBe`
         Just (ConteoPersonas COM 1)
+
+    it "separa la línea fusionada en dos eventos" $ do
+      let (ps, es) = parsePresencia
+            "hora;modulo;personas\nDOR;201.30;LAB-A;0"
+      length es `shouldBe` 2
+      map pTipo ps `shouldMatchList` [SeparadorDistinto, LineaFusionada]
+      fmap evTipo (eventoPorId "pres-000002" es) `shouldBe`
+        Just (ConteoPersonas DOR 2)
+      fmap evTipo (eventoPorId "pres-000002-b" es) `shouldBe`
+        Just (ConteoPersonas LabA 0)
+      fmap pEvidencia (problemaPorTipo LineaFusionada ps) `shouldBe`
+        Just ["pres-000002", "pres-000002-b"]
+
+    it "deja en estado sospechoso las filas fusionadas" $ do
+      let (_, es) = parsePresencia
+            "hora;modulo;personas\nDOR;201.30;LAB-A;0"
+      fmap evEstado (eventoPorId "pres-000002" es) `shouldBe`
+        Just EstadoSospechoso
+      fmap evEstado (eventoPorId "pres-000002-b" es) `shouldBe`
+        Just EstadoSospechoso
+
+    it "registra horas, módulos y conteos corruptos" $ do
+      let (ps, es) = parsePresencia
+            "hora;modulo;personas\n01.99;COM;1\n01.30;LAB_Z;1\n01.30;COM;x"
+      length (filter ((== Corrupto) . pTipo) ps) `shouldBe` 3
+      length (filter ((== EstadoCorrupto) . evEstado) es) `shouldBe` 3
+      case eventoPorId "pres-000002" es of
+        Just e -> evTipo e `shouldBe` PresenciaIlegible "01.99;COM;1"
+        Nothing -> expectationFailure "no se guardó el evento corrupto"
 
     it "procesa el presencia.csv real" $ do
       bytes <- BS.readFile "../data/entrada/presencia.csv"
