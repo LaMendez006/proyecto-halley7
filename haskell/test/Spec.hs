@@ -7,7 +7,7 @@ import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as BS
 import Data.Either (isLeft)
 import Data.List (find)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
@@ -724,6 +724,24 @@ main = hspec $ do
         , ["ene-000003", "rad-000008"]
         , ["ene-000002", "rad-000007"]
         ]
+
+    it "detecta un acceso concedido sin permiso" $ do
+      let evento = eventoEjemplo
+            { evId = "tarj-999999"
+            , evLinea = 99
+            , evPersona = Just (Conocida (PersonaId "valcarcel"))
+            , evTipo = AccesoTarjeta (Tarjeta "IV-07") (Puerta 8) ALM EXT Concedido
+            , evEstado = EstadoValido
+            }
+          ps = validar tabla [evento]
+      length ps `shouldBe` 1
+      fmap pEvidencia (listToMaybe ps) `shouldBe` Just ["tarj-999999"]
+
+    it "no marca un acceso permitido" $
+      validar tabla [eventoEjemplo] `shouldBe` []
+
+    it "no inventa contradicciones sin evidencia" $
+      validar tabla [] `shouldBe` []
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do
