@@ -271,6 +271,42 @@ Formato de cada entrada: **fecha · autor · problema · alternativas considerad
 
 ---
 
+### 2026-11-30 · Radio: el módulo es del hablante, no de la consola
+
+- **Problema:** todos los mensajes de radio salían con `modulo: RAD`, incluso los de Okafor, Vidal y Ruiz. Eso hacía que Vidal apareciera en RAD aunque dijo que iba a dormitorios.
+- **Alternativas:**
+  - dejar RAD para todos (descartada: ubica mal a los hablantes);
+  - usar el texto y el rol: Petrov es el radiooperador; los demás solo si el mensaje dice dónde están.
+- **Decisión:** solo Petrov queda en RAD. Vidal queda en DOR porque dice «voy para dormitorios». Los demás quedan sin módulo si no lo dicen. Además se agregan las menciones que ubican a otras personas.
+- **Prueba:** `rad-000004` (Okafor) y `rad-000009` (Ruiz) sin módulo; `rad-000005` (Vidal) en DOR; `rad-000002` (Petrov) en RAD.
+
+### 2026-11-30 · Acceso DENEGADO: el módulo es el origen
+
+- **Problema:** `tarj-000013` (Vidal en P4, resultado DENEGADO) quedaba con `modulo: GEN`, como si hubiera cruzado la puerta.
+- **Alternativas:**
+  - usar siempre `hacia` (descartada: la puerta no se abrió);
+  - usar `desde` cuando el resultado es DENEGADO.
+- **Decisión:** en un acceso denegado, el módulo es el de origen; en uno concedido, el de destino.
+- **Prueba:** el JSON de `tarj-000013` queda con `modulo: LAB-B` y `datos.resultado: DENEGADO`.
+
+### 2026-11-30 · Menciones y pérdida de tarjeta en `datos`
+
+- **Problema:** Prolog no recibía las menciones del caso ni el dato de la tarjeta perdida de Petrov.
+- **Alternativas:**
+  - dejar que Prolog interprete el texto libre (descartada: frágil y duplica reglas);
+  - agregar `datos.menciones` y los campos `tarjeta_perdida`/`perdida_desde`.
+- **Decisión:** las menciones llevan persona, módulo y hora opcional. La nota del 12/06 lleva `LP-04` y `2041-06-12T00:00:00Z`. Se documenta el contrato en `docs/contrato.md`.
+- **Prueba:** `bit-000002` tiene la pérdida; `rad-000002`, `rad-000009` y `bit-000006` tienen sus menciones.
+
+### 2026-11-30 · Fechas aproximadas y compatibilidad con GHC 9.4–9.8
+
+- **Problema:** las notas del 12/06 y 13/06 perdían la fecha, y los módulos usaban `foldl'` sin import explícito, que solo estaba en el Prelude de GHC 9.10.
+- **Alternativas:**
+  - dejar `HoraDesconocida` (descartada: se pierde la fecha);
+  - usar el mediodía del día con margen de 12 horas.
+- **Decisión:** las notas sin hora quedan como `Aproximada` al mediodía, con `ts_margen_min = 720`. Se agrega `import Data.List (foldl')` en los módulos que lo usan.
+- **Prueba:** `bit-000002` y `bit-000004` tienen fecha aproximada; `cabal build all` compila.
+
 ## Integrante 1 · Julia (C6)
 
 ### 2026-11-29 · Despacho múltiple para describir evidencia

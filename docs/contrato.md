@@ -36,7 +36,7 @@ Haskell envía un lote con eventos y problemas:
 | `persona_texto` | string/null | no | Nombre tal como apareció: `jefe`, `Luka`, `doc` |
 | `persona_id` | string/null | no | Identidad canónica; `null` si es ambigua o desconocida |
 | `tarjeta` | string/null | no | Código de tarjeta |
-| `modulo` | string/null | no | `COM`, `DOR`, `LAB-A`, `LAB-B`, `GEN`, `RAD`, `ALM`, `EXT` |
+| `modulo` | string/null | no | `COM`, `DOR`, `LAB-A`, `LAB-B`, `GEN`, `RAD`, `ALM`, `EXT`. En un acceso `DENEGADO` es el módulo de origen (`desde`), no el destino. En radio solo se llena si el texto ubica al hablante. |
 | `puerta` | string/null | no | `P1` … `P8` |
 | `ts_utc` | string/null | no | ISO 8601 UTC; `null` si es desconocida |
 | `ts_precision` | string | sí | `exacta`, `aproximada`, `desconocida` |
@@ -57,9 +57,52 @@ Haskell envía un lote con eventos y problemas:
 | `consumo_electrico` | un valor `kW` por módulo |
 | `corte_energia` | `afecta` (lista de módulos), `nota` |
 | `energia_restablecida` | `{}` |
-| `mensaje_radio` | `texto` |
-| `nota_bitacora` | `texto` |
+| `mensaje_radio` | `texto`, `menciones` |
+| `nota_bitacora` | `texto`, `menciones`; opcional `tarjeta_perdida`, `perdida_desde` |
 | `anomalia_temperatura` | `sensor`, `valor_nuevo`, `valor_anterior`, `reglas`, `basada_en` |
+
+### Menciones y pérdida de tarjeta
+
+Dentro de `datos` de `mensaje_radio` y `nota_bitacora` puede venir
+`menciones`. Cada mención ubica a otra persona; Prolog la convierte en un
+evento derivado con el mismo id y hora del padre, salvo que traiga su propia
+hora.
+
+```json
+"menciones": [
+  {
+    "persona_texto": "la doctora",
+    "persona_id": null,
+    "modulo": "LAB-B",
+    "ts_utc": null,
+    "ts_precision": "desconocida",
+    "ts_margen_min": 0
+  },
+  {
+    "persona_texto": "Irene",
+    "persona_id": "valcarcel",
+    "modulo": "GEN",
+    "ts_utc": "2041-06-14T01:30:00Z",
+    "ts_precision": "aproximada",
+    "ts_margen_min": 10
+  }
+]
+```
+
+La nota del 12/06 lleva además:
+
+```json
+"datos": {
+  "texto": "Petrov dice que perdió su tarjeta...",
+  "tarjeta_perdida": "LP-04",
+  "perdida_desde": "2041-06-12T00:00:00Z",
+  "menciones": []
+}
+```
+
+Las notas del 12/06 y 13/06 se guardan al mediodía de su fecha con
+`ts_precision = "aproximada"` y `ts_margen_min = 720`; así se conserva la
+fecha sin inventar una hora exacta.
 
 ### Problema
 

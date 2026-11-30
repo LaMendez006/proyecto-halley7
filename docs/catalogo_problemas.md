@@ -48,6 +48,19 @@ Estos datos son válidos, pero requieren una decisión de interpretación:
 | `bitacora.txt` | Entradas sin hora del 12/06 y 13/06 | Quedan con `HoraDesconocida`; la fecha se conserva en `ts_original`. |
 | `estacion.csv` | P8 con palanca de emergencia | Se modela en Prolog como `palanca_sin_registro(p8)`; no es un problema de la fuente. |
 
+## Correcciones después de la integración
+
+Estas correcciones no agregan problemas nuevos: cambian la interpretación de
+datos que ya estaban registrados.
+
+| Caso | Antes | Ahora |
+|---|---|---|
+| Radio y módulo | Todos los mensajes tenían `modulo: RAD`. | Solo Petrov (radiooperador) queda en RAD. Vidal dice «voy para dormitorios» y queda en DOR. Okafor, Ruiz y Luka quedan sin módulo salvo que el texto diga dónde están. |
+| Acceso denegado | `tarj-000013` quedaba en GEN. | Queda en LAB-B, que es donde estaba Vidal al ser rechazada la puerta P4. |
+| Pérdida de tarjeta | La nota del 12/06 no traía datos para Prolog. | `datos.tarjeta_perdida = "LP-04"` y `datos.perdida_desde = "2041-06-12T00:00:00Z"`. |
+| Menciones | No se pasaban a Prolog. | `datos.menciones` incluye a la doctora en LAB-B (00:52), a Irene en GEN a la 01:30 (02:24) y a Okafor, doc y Kimura en COM (01:50). |
+| Notas del 12/06 y 13/06 | Quedaban con hora desconocida. | Se guardan al mediodía de su fecha con margen de 12 horas y `ts_precision = "aproximada"`. |
+
 ## Trampa del enunciado no presente en el archivo actual
 
 El plan menciona una línea fusionada de presencia:
