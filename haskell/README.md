@@ -24,8 +24,10 @@ Ya están implementados y probados:
 - `Parser.Temperatura`: lee `temperatura.csv`, convierte el epoch a UTC y
   separa las lecturas `T-ALM` y `T-EXT`; las filas inválidas se conservan
   como eventos corruptos.
+- `Parser.Energia`: lee `energia.json` y convierte lecturas de consumo,
+  cortes y restablecimientos en eventos con hora UTC y módulos afectados.
 
-Los parsers de las otras tres fuentes de evidencia, la validación de
+Los parsers de las otras dos fuentes de evidencia, la validación de
 contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos

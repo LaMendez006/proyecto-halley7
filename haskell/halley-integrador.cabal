@@ -23,6 +23,7 @@ library
                       Parser.Tarjetas
                       Parser.Presencia
                       Parser.Temperatura
+                      Parser.Energia
 
 executable halley-integrador
     import:           comun

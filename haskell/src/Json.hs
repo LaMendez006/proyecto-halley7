@@ -87,6 +87,7 @@ tipoEventoTexto (PresenciaIlegible _)     = "conteo_personas"
 tipoEventoTexto PresenciaSinEnergia       = "presencia_sin_energia"
 tipoEventoTexto (LecturaTemperatura _ _)  = "lectura_temperatura"
 tipoEventoTexto (TemperaturaIlegible _)   = "lectura_temperatura"
+tipoEventoTexto (EnergiaIlegible _)       = "consumo_electrico"
 tipoEventoTexto (CorteEnergia _ _)        = "corte_energia"
 tipoEventoTexto EnergiaRestablecida       = "energia_restablecida"
 tipoEventoTexto (ConsumoElectrico _)      = "consumo_electrico"
@@ -126,6 +127,11 @@ datosEvento (LecturaTemperatura sensor valor) =
 datosEvento (TemperaturaIlegible crudo) =
   object
     [ "motivo" .= ("registro de temperatura ilegible" :: Text)
+    , "texto"  .= crudo
+    ]
+datosEvento (EnergiaIlegible crudo) =
+  object
+    [ "motivo" .= ("registro de energía ilegible" :: Text)
     , "texto"  .= crudo
     ]
 datosEvento (CorteEnergia afectados nota) =
