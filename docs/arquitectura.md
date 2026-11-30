@@ -63,6 +63,11 @@ data/entrada (8 archivos)
 - Los eventos corruptos se conservan, pero no entran a la timeline.
 - La ventana sin datos es 01:40–02:15; radio reporta el restablecimiento
   a las 02:23.
+- En radio, el módulo es del hablante: solo Petrov queda en RAD; Vidal en
+  DOR porque lo dice el texto. Las menciones de otras personas van en
+  `datos.menciones`.
+- Un acceso DENEGADO conserva el módulo de origen, no el destino.
+- Las notas del 12/06 y 13/06 usan fecha aproximada al mediodía.
 
 ### Pruebas
 
