@@ -33,10 +33,11 @@ mutable struct Servicio
     anomalias::Vector{String}         # ids de las anomalías detectadas
     servidor::Any
     simulador::Union{Sim,Nothing}
+    tarjetas::Union{Set{String},Nothing}   # tarjetas válidas (personal.csv); nothing = no validar
 end
 
-Servicio(cola, detector, reenvio; simulador = nothing) =
-    Servicio(cola, detector, reenvio, ReentrantLock(), String[], nothing, simulador)
+Servicio(cola, detector, reenvio; simulador = nothing, tarjetas = nothing) =
+    Servicio(cola, detector, reenvio, ReentrantLock(), String[], nothing, simulador, tarjetas)
 
 """
     recibir!(servicio, cuerpo) -> (status, Dict)
@@ -50,10 +51,12 @@ function recibir!(s::Servicio, cuerpo::AbstractString)
         e isa ErrorLectura || rethrow()
         return (400, Dict("error" => e.mensaje))
     end
-    ev = a_evento(l)
+    registros = a_registros(l, s.tarjetas)   # evento (+ problema si la tarjeta es desconocida)
+    ev = first(registros)
     anomalia = lock(s.candado) do
         a = observar!(s.detector, l)
         nueva = encolar!(s.cola, ev)          # en disco ANTES de responder
+        foreach(r -> encolar!(s.cola, r), registros[2:end])
         if a !== nothing && encolar!(s.cola, a)
             push!(s.anomalias, a["id"])
         end
@@ -61,7 +64,7 @@ function recibir!(s::Servicio, cuerpo::AbstractString)
     end
     despertar!(s.reenvio)
     (nueva, a) = anomalia
-    (202, Dict("id" => ev["id"], "nueva" => nueva,
+    (202, Dict("id" => ev["id"], "nueva" => nueva, "estado" => ev["estado"],
                "anomalia" => a === nothing ? nothing : a["id"]))
 end
 

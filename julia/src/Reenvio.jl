@@ -26,6 +26,7 @@ using HTTP
 using JSON3
 using Dates
 using ..Cola
+using ..Lecturas: es_problema
 
 export Reenviador, iniciar_reenvio!, detener_reenvio!, despertar!, estado_reenvio
 
@@ -42,6 +43,7 @@ Base.@kwdef mutable struct Reenviador
     rechazados::Int = 0
     intentos_fallidos::Int = 0
     ultimo_error::String = ""
+    ultimo_error_en::String = ""       # cuándo ocurrió (para no confundirlo con el presente)
     ultimo_envio::String = ""
     aviso::Channel{Nothing} = Channel{Nothing}(1)   # "hay lecturas nuevas"
     tarea::Union{Task,Nothing} = nothing
@@ -69,6 +71,7 @@ estado_reenvio(r::Reenviador) = Dict{String,Any}(
     "rechazados_java"   => r.rechazados,
     "intentos_fallidos" => r.intentos_fallidos,
     "ultimo_error"      => r.ultimo_error,
+    "ultimo_error_en"   => r.ultimo_error_en,
     "ultimo_envio"      => r.ultimo_envio)
 
 # --------------------------------------------------------------------
@@ -129,13 +132,17 @@ function enviar_lote(r::Reenviador, lote)
         r.java_disponible = false
         r.intentos_fallidos += 1
         r.ultimo_error = status == 0 ? cuerpo : "HTTP $status: $cuerpo"
+        r.ultimo_error_en = string(now(UTC))
         return false
     end
 end
 
 #  (status, cuerpo). status = 0 si no hubo conexión.
 function post_java(r::Reenviador, lote)
-    cuerpo = JSON3.write(Dict("eventos" => lote))
+    # La cola guarda eventos y problemas; Java los recibe en dos listas.
+    eventos   = [x for x in lote if !es_problema(x)]
+    problemas = [delete!(copy(x), "registro") for x in lote if es_problema(x)]
+    cuerpo = JSON3.write(Dict("eventos" => eventos, "problemas" => problemas))
     try
         resp = HTTP.post(r.url, ["Content-Type" => "application/json"], cuerpo;
                          status_exception = false, retry = false,

@@ -3,6 +3,7 @@ using HTTP, JSON3
 #  Un "Java falso" para probar sin la base: guarda los ids que recibe,
 #  puede responder 503 (base caída) y rechaza con 400 la tarjeta XX-99.
 const RECIBIDOS = Set{String}()
+const PROBLEMAS = Set{String}()
 const MODO = Ref(:ok)
 function java_falso(req)
     MODO[] == :s503 && return HTTP.Response(503, "{\"error\":\"base caída\"}")
@@ -11,6 +12,7 @@ function java_falso(req)
         return HTTP.Response(400, "{\"error\":\"tarjeta desconocida XX-99\"}")
     end
     foreach(e -> push!(RECIBIDOS, String(e.id)), lote.eventos)
+    foreach(p -> push!(PROBLEMAS, String(p.id)), get(lote, :problemas, []))
     HTTP.Response(200, "{\"nuevos\":$(length(lote.eventos))}")
 end
 
@@ -83,6 +85,17 @@ post_lectura(d) = HTTP.post("http://127.0.0.1:18183/lectura", ["Content-Type" =>
     @test !("vivo-tarj-XX-99-P5-20410614T030100" in RECIBIDOS)
     e = estado_cola(cola)
     @test e["rechazadas"] == 1 && e["confirmadas"] == 18
+    @test r.ultimo_error_en != ""
+
+    # Con la lista de personal.csv, una tarjeta desconocida ya NO se
+    # rechaza: entra como sospechosa junto con su problema.
+    s.tarjetas = tarjetas_de_personal(joinpath(@__DIR__, "..", "..", "data", "entrada", "personal.csv"))
+    rs = post_lectura(Dict("tipo" => "tarjeta", "tarjeta" => "ZZ-01", "puerta" => "P8", "desde" => "ALM",
+                           "hacia" => "EXT", "resultado" => "OK", "ts_utc" => "2041-06-14T03:10:00Z"))
+    @test JSON3.read(String(rs.body)).estado == "sospechoso"
+    @test esperar(() -> pendientes(cola) == 0)
+    @test "vivo-tarj-ZZ-01-P8-20410614T031000" in RECIBIDOS
+    @test "prob-vivo-tarj-ZZ-01-P8-20410614T031000" in PROBLEMAS
 
     # Reenviar la misma lectura: 202, pero no se duplica.
     d = post_lectura(Dict("tipo" => "presencia", "modulo" => "GEN",
@@ -91,6 +104,7 @@ post_lectura(d) = HTTP.post("http://127.0.0.1:18183/lectura", ["Content-Type" =>
 
     est = JSON3.read(String(HTTP.get("http://127.0.0.1:18183/estado").body))
     @test est.cola.pendientes == 0 && est.anomalias_detectadas == 2
+    @test est.cola.confirmadas == 20 && est.cola.rechazadas == 1
 
     detener_receptor(s); detener_reenvio!(r); close(java); cerrar!(cola)
 end
