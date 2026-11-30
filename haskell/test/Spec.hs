@@ -7,7 +7,7 @@ import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as BS
 import Data.Either (isLeft)
 import Data.List (find)
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (UTCTime (..), fromGregorian, secondsToDiffTime)
@@ -25,6 +25,7 @@ import Parser.Temperatura
 import Parser.Energia
 import Parser.Radio
 import Parser.Bitacora
+import Validacion
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -702,6 +703,45 @@ main = hspec $ do
           let (ps, es) = parseBitacora contenido
           length es `shouldBe` 4
           length ps `shouldBe` 3
+
+  describe "Validacion" $ do
+    let tabla = construirIdentidad personasBase
+        (_, evTarjetas) = parseTarjetas tabla tarjetasCSV
+        (_, evPresencia) = parsePresencia presenciaCSV
+        (_, evTemperatura) = parseTemperatura temperaturaCSV
+        (_, evEnergia) = parseEnergia energiaJSON
+        (_, evRadio) = parseRadio tabla radioTXT
+        (_, evBitacora) = parseBitacora bitacoraTXT
+        todos = concat
+          [evTarjetas, evPresencia, evTemperatura, evEnergia, evRadio, evBitacora]
+        problemas = validar tabla todos
+
+    it "encuentra las tres contradicciones de la noche" $ do
+      length problemas `shouldBe` 3
+      map pTipo problemas `shouldBe` [Contradiccion, Contradiccion, Contradiccion]
+      map pEvidencia problemas `shouldMatchList`
+        [ ["ene-000002", "rad-000006", "bit-000006"]
+        , ["ene-000003", "rad-000008"]
+        , ["ene-000002", "rad-000007"]
+        ]
+
+    it "detecta un acceso concedido sin permiso" $ do
+      let evento = eventoEjemplo
+            { evId = "tarj-999999"
+            , evLinea = 99
+            , evPersona = Just (Conocida (PersonaId "valcarcel"))
+            , evTipo = AccesoTarjeta (Tarjeta "IV-07") (Puerta 8) ALM EXT Concedido
+            , evEstado = EstadoValido
+            }
+          ps = validar tabla [evento]
+      length ps `shouldBe` 1
+      fmap pEvidencia (listToMaybe ps) `shouldBe` Just ["tarj-999999"]
+
+    it "no marca un acceso permitido" $
+      validar tabla [eventoEjemplo] `shouldBe` []
+
+    it "no inventa contradicciones sin evidencia" $
+      validar tabla [] `shouldBe` []
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do
