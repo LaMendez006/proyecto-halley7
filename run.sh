@@ -150,7 +150,7 @@ esperar julia  "$JULIA_PORT"  300      # la primera vez Julia precompila
 if [[ "$HASKELL" == si ]]; then
     paso "Haskell: integrando data/entrada"
     if command -v cabal >/dev/null; then
-        if ( cd haskell && cabal run -v0 halley-integrador -- ../data/entrada --enviar ) > logs/haskell.log 2>&1; then
+        if ( cd haskell && cabal run -v0 --builddir="$HOME/.halley-dist" halley-integrador -- ../data/entrada --enviar ) > logs/haskell.log 2>&1; then
             ok "integrador ejecutado (salida en logs/haskell.log)"
         else
             tail -n 10 logs/haskell.log

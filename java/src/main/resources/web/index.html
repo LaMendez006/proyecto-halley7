@@ -1,0 +1,500 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Halley-7 · Investigación</title>
+<!--
+  Halley-7 · Página de los investigadores (servida por Java en GET /).
+  Responsable: Integrante 2. HTML, CSS y JavaScript simple, sin frameworks:
+  todo se pide a la API del mismo servidor con fetch.
+    GET  /evidencia?vista=...   línea de tiempo
+    GET  /problemas             problemas de las fuentes
+    POST /consultas             preguntas a Prolog (a través de Java)
+    POST /correcciones          correcciones de las agencias
+    GET  /integridad            verificación de la cadena de hashes
+-->
+<style>
+  :root {
+    --hielo: #e9f0f4;      /* fondo */
+    --papel: #f7fafc;      /* paneles */
+    --tinta: #102a43;      /* texto */
+    --tenue: #52667a;      /* texto secundario */
+    --escarcha: #c9d7e1;   /* líneas */
+    --noche: #1b2b3a;      /* banda del apagón */
+    --posible: #a35f00;
+    --imposible: #a33a2c;
+    --nosabe: #5f6b7a;
+    --integra: #2f6b4f;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--hielo); color: var(--tinta);
+    font: 15px/1.5 "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  }
+  header { padding: 28px 32px 18px; border-bottom: 1px solid var(--escarcha); }
+  header h1 { margin: 0; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
+  header p { margin: 4px 0 0; color: var(--tenue); max-width: 70ch; }
+  main {
+    display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr);
+    gap: 24px; padding: 24px 32px 48px; align-items: start;
+  }
+  section { background: var(--papel); border: 1px solid var(--escarcha); border-radius: 6px; padding: 18px 20px; }
+  section + section { margin-top: 20px; }
+  h2 { margin: 0 0 12px; font-size: 18px; font-weight: 600; }
+  .lateral { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; }
+  .fila-controles { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; color: var(--tenue); }
+  label { display: block; font-size: 13px; color: var(--tenue); margin: 10px 0 3px; }
+  input, select, textarea, button { font: inherit; color: inherit; }
+  input, select, textarea {
+    width: 100%; padding: 7px 9px; border: 1px solid var(--escarcha); border-radius: 4px; background: #fff;
+  }
+  button {
+    margin-top: 14px; padding: 8px 16px; border: 0; border-radius: 4px;
+    background: var(--tinta); color: #fff; cursor: pointer; font-weight: 600;
+  }
+  button.secundario { background: transparent; color: var(--tinta); border: 1px solid var(--tinta); }
+  button:disabled { opacity: .5; cursor: wait; }
+  :focus-visible { outline: 3px solid #4a90c2; outline-offset: 2px; }
+
+  /* ---- Línea de tiempo: lo memorable es la franja del apagón ---- */
+  .linea { position: relative; }
+  .evento {
+    display: grid; grid-template-columns: 74px 92px minmax(0, 1fr); gap: 10px;
+    padding: 7px 8px; border-left: 3px solid transparent; border-bottom: 1px solid #e3ebf0;
+  }
+  .evento .hora { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .evento .fuente { color: var(--tenue); font-size: 13px; }
+  .evento .texto { overflow-wrap: anywhere; }
+  .evento .meta { color: var(--tenue); font-size: 12px; }
+  .evento.apagon { background: var(--noche); color: #dce6ee; border-bottom-color: #2c3f51; }
+  .evento.apagon .fuente, .evento.apagon .meta { color: #9fb3c4; }
+  .rotulo-apagon {
+    background: var(--noche); color: #dce6ee; padding: 6px 10px; font-size: 13px;
+  }
+  .evento.citado { border-left-color: var(--posible); background: #fff4e0; color: var(--tinta); }
+  .estado { font-size: 12px; padding: 1px 6px; border-radius: 3px; border: 1px solid currentColor; margin-left: 6px; }
+  .estado.corrupto, .estado.duplicado { color: var(--imposible); }
+  .estado.sospechoso, .estado.ambiguo { color: var(--posible); }
+  .corregido { color: var(--integra); font-size: 12px; margin-left: 6px; }
+
+  /* ---- Respuestas ---- */
+  .resultado { display: inline-block; white-space: nowrap; padding: 3px 10px; border-radius: 3px; color: #fff; font-weight: 600; }
+  .resultado.posible { background: var(--posible); }
+  .resultado.imposible { background: var(--imposible); }
+  .resultado.no_se_puede_saber { background: var(--nosabe); }
+  .ids { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ids button { margin: 0; padding: 2px 8px; font-size: 12px; font-weight: 400; background: #e3ebf0; color: var(--tinta); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e3ebf0; vertical-align: top; }
+  th { font-weight: 600; color: var(--tenue); }
+  .severidad-alta { color: var(--imposible); font-weight: 600; }
+  .aviso { margin-top: 12px; padding: 10px 12px; border-radius: 4px; background: #fdecea; color: var(--imposible); }
+  .bien { color: var(--integra); font-weight: 600; }
+  .vacio { color: var(--tenue); font-style: italic; }
+  .pie { color: var(--tenue); font-size: 13px; margin-top: 10px; }
+
+  .alerta { border-left: 3px solid var(--posible); background: #fff4e0; padding: 8px 10px; margin-top: 10px; border-radius: 0 4px 4px 0; }
+  .alerta p { margin: 4px 0; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; padding: 16px; }
+    .lateral { position: static; }
+    header { padding: 20px 16px 14px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .evento.citado { transition: background .3s; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Halley-7: la noche del 14 de junio de 2041</h1>
+  <p>Lo que la estación registró, los problemas de cada fuente y las preguntas de la investigación.
+     Toda respuesta cita la evidencia que la sostiene.</p>
+</header>
+
+<main>
+  <div>
+    <section aria-labelledby="t-linea">
+      <h2 id="t-linea">Línea de tiempo</h2>
+      <div class="fila-controles">
+        <label for="vista" style="margin:0">Vista</label>
+        <select id="vista" style="width:auto">
+          <option value="corregida">Con correcciones</option>
+          <option value="original">Original, tal como se recuperó</option>
+        </select>
+        <button class="secundario" id="recargar" style="margin:0">Actualizar</button>
+        <span id="resumen-linea"></span>
+      </div>
+      <div id="linea" class="linea"><p class="vacio">Cargando la evidencia…</p></div>
+    </section>
+
+    <section aria-labelledby="t-problemas">
+      <h2 id="t-problemas">Problemas de las fuentes</h2>
+      <div id="problemas"><p class="vacio">Cargando…</p></div>
+    </section>
+  </div>
+
+  <div class="lateral">
+    <section aria-labelledby="t-preguntar">
+      <h2 id="t-preguntar">Preguntar</h2>
+      <form id="form-pregunta">
+        <label for="tipo">Pregunta</label>
+        <select id="tipo">
+          <option value="quien_pudo_estar">¿Quién pudo estar en un módulo?</option>
+          <option value="donde_pudo_estar">¿Dónde pudo estar una persona?</option>
+          <option value="quien_pudo_usar_tarjeta">¿Quién pudo usar una tarjeta?</option>
+          <option value="recorrido_posible">¿Era posible un recorrido?</option>
+        </select>
+        <div id="campos"></div>
+        <label for="investigador">Investigador</label>
+        <input id="investigador" value="ana" autocomplete="off">
+        <button type="submit" id="btn-preguntar">Preguntar</button>
+      </form>
+      <div id="respuesta"></div>
+    </section>
+
+    <section aria-labelledby="t-alertas">
+      <h2 id="t-alertas">Alertas</h2>
+      <p class="pie" style="margin-top:0" id="estado-alertas">Conectando…</p>
+      <div id="alertas"><p class="vacio">Cuando llegue evidencia que cambie la respuesta a una de sus preguntas, aparecerá aquí.</p></div>
+    </section>
+
+    <section aria-labelledby="t-integridad">
+      <h2 id="t-integridad">Integridad de la evidencia</h2>
+      <p class="pie" style="margin-top:0">Recalcula la cadena de hashes y dice si algún registro fue alterado.</p>
+      <button id="btn-integridad">Verificar la cadena</button>
+      <div id="integridad"></div>
+    </section>
+
+    <section aria-labelledby="t-correccion">
+      <h2 id="t-correccion">Enviar una corrección</h2>
+      <form id="form-correccion">
+        <label for="c-id">Registro (id)</label>
+        <input id="c-id" placeholder="tarj-000005" required>
+        <label for="c-campo">Campo</label>
+        <select id="c-campo">
+          <option value="ts_utc">Hora (UTC)</option>
+          <option value="estado">Estado</option>
+          <option value="persona_id">Persona</option>
+          <option value="modulo_id">Módulo</option>
+          <option value="tarjeta_codigo">Tarjeta</option>
+        </select>
+        <label for="c-valor">Valor nuevo</label>
+        <input id="c-valor" placeholder="2041-06-14T01:17:33Z" required>
+        <label for="c-motivo">Motivo</label>
+        <input id="c-motivo" placeholder="Reloj del lector P4 adelantado 3 minutos" required>
+        <label for="c-autor">Agencia</label>
+        <input id="c-autor" placeholder="agencia-chile" required>
+        <button type="submit">Guardar corrección</button>
+      </form>
+      <div id="correccion"></div>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const MODULOS = ["COM", "DOR", "LAB-A", "LAB-B", "GEN", "RAD", "ALM", "EXT"];
+const PERSONAS = ["okafor", "vidal", "ruiz", "petrov", "kimura", "valcarcel"];
+const TARJETAS = ["JS-01", "DV-02", "MR-03", "LP-04", "AK-05", "IV-07"];
+
+/* Escapa texto antes de ponerlo en el HTML: la evidencia viene de afuera. */
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+/* Pide JSON a la API. Si responde con error, lanza un Error con su mensaje. */
+async function api(ruta, opciones) {
+  const r = await fetch(ruta, opciones);
+  const cuerpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(cuerpo.error || ("HTTP " + r.status));
+  return cuerpo;
+}
+
+const horaDe = (iso) => (iso ? iso.substring(11, 19) : "");
+
+/* ------------------------------------------------------------------ */
+/* Línea de tiempo                                                     */
+/* ------------------------------------------------------------------ */
+
+async function cargarLinea() {
+  const vista = $("vista").value;
+  try {
+    const d = await api("/evidencia?vista=" + vista);
+    const eventos = d.evidencia.slice();
+    // Ordenar por hora UTC; los que no tienen hora van al final.
+    // (Comparación simple de textos: localeCompare pondría "~" antes que los dígitos.)
+    const clave = (e) => e.ts_utc || "9999";
+    eventos.sort((a, b) => (clave(a) < clave(b) ? -1 : clave(a) > clave(b) ? 1 : 0));
+
+    // El apagón se toma de la propia evidencia: corte y restablecimiento de energía.
+    const corte = eventos.find((e) => e.tipo === "corte_energia");
+    const vuelta = eventos.find((e) => e.tipo === "energia_restablecida");
+    const enApagon = (e) => corte && vuelta && e.ts_utc && e.ts_utc >= corte.ts_utc && e.ts_utc <= vuelta.ts_utc;
+
+    let html = "", dentro = false;
+    for (const e of eventos) {
+      const ahora = enApagon(e);
+      if (ahora && !dentro) {
+        html += `<div class="rotulo-apagon">Apagón ${horaDe(corte.ts_utc)}–${horaDe(vuelta.ts_utc)} según energía:
+                 sin registros de tarjetas ni de presencia</div>`;
+      }
+      dentro = ahora;
+      const quien = e.persona_id || e.persona_texto || "";
+      const texto = describir(e);
+      const aprox = e.ts_precision === "aproximada" ? ` ±${e.ts_margen_min} min` : "";
+      html += `<div class="evento${ahora ? " apagon" : ""}" id="ev-${esc(e.id)}">
+        <div class="hora">${horaDe(e.ts_utc) || "sin hora"}<div class="meta">${esc(aprox)}</div></div>
+        <div class="fuente">${esc(e.fuente)}${e.modulo ? "<br>" + esc(e.modulo) : ""}</div>
+        <div class="texto">${quien ? "<strong>" + esc(quien) + "</strong>: " : ""}${esc(texto)}
+          ${e.estado !== "valido" ? `<span class="estado ${esc(e.estado)}">${esc(e.estado)}</span>` : ""}
+          ${e.corregido ? '<span class="corregido">corregido</span>' : ""}
+          <div class="meta">${esc(e.id)}</div></div>
+      </div>`;
+    }
+    $("linea").innerHTML = html || '<p class="vacio">No hay evidencia cargada. Ejecuten ./run.sh para integrar los ocho archivos.</p>';
+    $("resumen-linea").textContent = `${d.cantidad} registros, snapshot ${d.snapshot_version}`;
+  } catch (err) {
+    $("linea").innerHTML = `<p class="aviso">No se pudo leer la evidencia: ${esc(err.message)}</p>`;
+  }
+}
+
+/* Una frase legible para cada tipo de evento; si no hay datos, el texto original. */
+function describir(e) {
+  const d = e.datos || {};
+  if (e.estado === "corrupto") return e.crudo;
+  switch (e.tipo) {
+    case "acceso_tarjeta":
+      return `tarjeta ${e.tarjeta || d.tarjeta_leida || "?"}, de ${d.desde || "?"} a ${d.hacia || "?"} (${d.resultado || "?"})`;
+    case "conteo_personas": return `${d.personas} persona(s) en ${e.modulo}`;
+    case "presencia_sin_energia": return `sensor de presencia de ${e.modulo || "?"} sin energía`;
+    case "lectura_temperatura": return `${d.celsius ?? d.valor} °C (${d.sensor || e.modulo || "?"})`;
+    case "anomalia_temperatura": return `anomalía: de ${d.valor_anterior} °C a ${d.valor_nuevo} °C (${d.sensor || "?"})`;
+    case "corte_energia": return `corte de energía; afecta ${(d.afecta || []).join(", ")}${d.nota ? ". " + d.nota : ""}`;
+    case "energia_restablecida": return "energía restablecida";
+    case "consumo_electrico": return "lectura de consumo eléctrico por módulo";
+    default: return d.texto || e.crudo;
+  }
+}
+
+/* Resalta en la línea de tiempo la evidencia citada por una respuesta o un problema. */
+function resaltar(ids, irAlPrimero) {
+  document.querySelectorAll(".evento.citado").forEach((n) => n.classList.remove("citado"));
+  let primero = null;
+  for (const id of ids) {
+    const n = document.getElementById("ev-" + id);
+    if (n) { n.classList.add("citado"); primero = primero || n; }
+  }
+  if (irAlPrimero && primero) primero.scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+function botonesIds(ids) {
+  if (!ids || !ids.length) return '<span class="vacio">sin evidencia citada</span>';
+  return '<div class="ids">' + ids.map((id) =>
+    `<button type="button" data-id="${esc(id)}" title="Ver en la línea de tiempo">${esc(id)}</button>`).join("") + "</div>";
+}
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-id]");
+  if (b) resaltar([b.dataset.id], true);
+});
+
+/* ------------------------------------------------------------------ */
+/* Problemas de las fuentes                                            */
+/* ------------------------------------------------------------------ */
+
+async function cargarProblemas() {
+  try {
+    const d = await api("/problemas");
+    if (!d.cantidad) { $("problemas").innerHTML = '<p class="vacio">No hay problemas registrados.</p>'; return; }
+    $("problemas").innerHTML = "<table><thead><tr><th>Fuente</th><th>Problema</th><th>Evidencia</th></tr></thead><tbody>" +
+      d.problemas.map((p) => `<tr>
+        <td>${esc(p.fuente)}${p.linea ? "<br><span class='meta'>línea " + p.linea + "</span>" : ""}</td>
+        <td><span class="severidad-${esc(p.severidad)}">${esc(p.tipo.replaceAll("_", " "))}</span><br>${esc(p.descripcion)}</td>
+        <td>${botonesIds(p.evidencia)}</td></tr>`).join("") + "</tbody></table>";
+  } catch (err) {
+    $("problemas").innerHTML = `<p class="aviso">No se pudieron leer los problemas: ${esc(err.message)}</p>`;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Preguntas                                                           */
+/* ------------------------------------------------------------------ */
+
+const opciones = (lista) => lista.map((v) => `<option>${v}</option>`).join("");
+
+/* Los campos cambian según la pregunta (contrato con Prolog, sección 1). */
+const CAMPOS = {
+  quien_pudo_estar: `<label for="f-modulo">Módulo</label><select id="f-modulo">${opciones(MODULOS)}</select>
+    <label for="f-desde">Desde (UTC)</label><input id="f-desde" value="01:50">
+    <label for="f-hasta">Hasta (UTC)</label><input id="f-hasta" value="02:00">`,
+  donde_pudo_estar: `<label for="f-persona">Persona o alias</label><input id="f-persona" list="lista-personas" value="Irene">
+    <label for="f-hora">Hora (UTC)</label><input id="f-hora" value="01:45">`,
+  quien_pudo_usar_tarjeta: `<label for="f-tarjeta">Tarjeta</label><select id="f-tarjeta">${opciones(TARJETAS)}</select>
+    <label for="f-hora">Hora (UTC)</label><input id="f-hora" value="01:39:47">`,
+  recorrido_posible: `<label for="f-persona">Persona o alias</label><input id="f-persona" list="lista-personas" value="valcarcel">
+    <label for="f-paradas">Paradas: una por línea, "MÓDULO hora"</label>
+    <textarea id="f-paradas" rows="3">GEN 01:30\nALM 01:41</textarea>`,
+};
+
+function mostrarCampos() {
+  $("campos").innerHTML = CAMPOS[$("tipo").value] +
+    `<datalist id="lista-personas">${opciones(PERSONAS)}</datalist>`;
+  // Valores iniciales del caso: el almacén y la tarjeta perdida de Petrov.
+  const m = $("f-modulo"); if (m) m.value = "ALM";
+  const t = $("f-tarjeta"); if (t) t.value = "LP-04";
+}
+
+function armarPregunta() {
+  const tipo = $("tipo").value;
+  const v = (id) => $(id).value.trim();
+  switch (tipo) {
+    case "quien_pudo_estar": return { pregunta: tipo, modulo: v("f-modulo"), desde: v("f-desde"), hasta: v("f-hasta") };
+    case "donde_pudo_estar": return { pregunta: tipo, persona: v("f-persona"), hora: v("f-hora") };
+    case "quien_pudo_usar_tarjeta": return { pregunta: tipo, tarjeta: v("f-tarjeta"), hora: v("f-hora") };
+    case "recorrido_posible": return {
+      pregunta: tipo, persona: v("f-persona"),
+      paradas: v("f-paradas").split("\n").map((l) => l.trim()).filter(Boolean)
+        .map((l) => { const [modulo, hora] = l.split(/\s+/); return { modulo, hora }; }),
+    };
+  }
+}
+
+async function preguntar(ev) {
+  ev.preventDefault();
+  const boton = $("btn-preguntar");
+  boton.disabled = true; boton.textContent = "Consultando a Prolog…";
+  try {
+    const d = await api("/consultas", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ investigador: $("investigador").value.trim(), vista: $("vista").value, pregunta: armarPregunta() }),
+    });
+    const r = d.respuesta;
+    const detalle = (r.detalle || []).length
+      ? "<table><thead><tr><th></th><th>Resultado</th><th>Razón</th></tr></thead><tbody>" +
+        r.detalle.map((x) => `<tr><td><strong>${esc(x.clave)}</strong></td>
+          <td><span class="resultado ${esc(x.resultado)}">${esc(x.resultado.replaceAll("_", " "))}</span></td>
+          <td>${esc(x.razon)}${botonesIds(x.evidencia)}</td></tr>`).join("") + "</tbody></table>"
+      : "";
+    $("respuesta").innerHTML = `<div style="margin-top:16px">
+        <span class="resultado ${esc(r.resultado)}">${esc(r.resultado.replaceAll("_", " "))}</span>
+        <p>${esc(r.razon)}</p>${botonesIds(r.evidencia)}${detalle}
+        <p class="pie">Consulta ${esc(d.consulta_id)}, snapshot ${d.snapshot_version}, vista ${esc(d.vista)}.
+           Queda guardada y se puede reconstruir.</p></div>`;
+    resaltar(r.evidencia || [], true);
+  } catch (err) {
+    $("respuesta").innerHTML = `<p class="aviso">La consulta no se respondió: ${esc(err.message)}.
+      Si dice "Prolog no disponible", revisen logs/prolog.log; nada quedó guardado.</p>`;
+  } finally {
+    boton.disabled = false; boton.textContent = "Preguntar";
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Integridad y correcciones                                           */
+/* ------------------------------------------------------------------ */
+
+async function verificar() {
+  $("integridad").innerHTML = '<p class="vacio">Recalculando la cadena…</p>';
+  try {
+    const d = await api("/integridad");
+    $("integridad").innerHTML = d.ok
+      ? `<p class="bien">Evidencia íntegra: ${d.eslabones_revisados} eslabones revisados.</p>
+         <p class="pie">Último hash: ${esc(d.ultimo_hash_valido)}</p>`
+      : `<p class="aviso">Evidencia alterada en el eslabón ${d.roto.seq ?? "(sin eslabón)"}:
+         ${esc(d.roto.tabla)} ${esc(d.roto.registro_id)}. ${esc(d.roto.motivo)}</p>`;
+    if (!d.ok && d.roto.registro_id) resaltar([d.roto.registro_id], true);
+  } catch (err) {
+    $("integridad").innerHTML = `<p class="aviso">No se pudo verificar: ${esc(err.message)}</p>`;
+  }
+}
+
+async function corregir(ev) {
+  ev.preventDefault();
+  try {
+    const d = await api("/correcciones", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        evidencia_id: $("c-id").value.trim(), campo: $("c-campo").value, valor_nuevo: $("c-valor").value.trim(),
+        motivo: $("c-motivo").value.trim(), autor: $("c-autor").value.trim(),
+      }),
+    });
+    $("correccion").innerHTML = `<p class="bien">Corrección guardada como versión ${d.version} de ${esc(d.evidencia_id)}.</p>
+      <p class="pie">La evidencia original no cambió: elijan "Original" en la vista para comparar.</p>`;
+    await cargarLinea();
+    resaltar([d.evidencia_id], true);
+  } catch (err) {
+    $("correccion").innerHTML = `<p class="aviso">No se guardó la corrección: ${esc(err.message)}</p>`;
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Alertas (SSE): GET /alertas?investigador=...                        */
+/* ------------------------------------------------------------------ */
+
+let canal = null;
+
+/* Abre el canal de alertas del investigador escrito en el formulario.
+   EventSource se reconecta solo si el servidor se reinicia. */
+function conectarAlertas() {
+  const inv = $("investigador").value.trim();
+  if (!inv) return;
+  if (canal && canal.investigador === inv) return;
+  if (canal) canal.close();
+  canal = new EventSource("/alertas?investigador=" + encodeURIComponent(inv));
+  canal.investigador = inv;
+  canal.addEventListener("conectado", (ev) => {
+    const d = JSON.parse(ev.data);
+    $("estado-alertas").textContent = `Escuchando las alertas de ${d.investigador}.`;
+  });
+  canal.addEventListener("alerta", (ev) => mostrarAlerta(JSON.parse(ev.data)));
+  canal.onerror = () => { $("estado-alertas").textContent = "Sin conexión con el servidor; reintentando…"; };
+}
+
+function describirPregunta(p) {
+  switch (p.pregunta) {
+    case "quien_pudo_estar": return `¿Quién pudo estar en ${p.modulo} entre ${p.desde} y ${p.hasta}?`;
+    case "donde_pudo_estar": return `¿Dónde pudo estar ${p.persona} a las ${p.hora}?`;
+    case "quien_pudo_usar_tarjeta": return `¿Quién pudo usar ${p.tarjeta} a las ${p.hora}?`;
+    case "recorrido_posible": return `¿Era posible el recorrido de ${p.persona}?`;
+    default: return p.pregunta;
+  }
+}
+
+function mostrarAlerta(a) {
+  const caja = $("alertas");
+  if (caja.querySelector(".vacio")) caja.innerHTML = "";
+  const nombre = (r) => r.replaceAll("_", " ");
+  const div = document.createElement("div");
+  div.className = "alerta";
+  div.setAttribute("role", "status");
+  div.innerHTML = `<p><strong>${esc(describirPregunta(a.pregunta))}</strong></p>
+    <p>Cambió de <span class="resultado ${esc(a.antes.resultado)}">${esc(nombre(a.antes.resultado))}</span>
+       a <span class="resultado ${esc(a.ahora.resultado)}">${esc(nombre(a.ahora.resultado))}</span></p>
+    <p>${esc(a.ahora.razon)}</p>
+    ${a.evidencia_nueva.length ? "<p>Evidencia nueva:</p>" + botonesIds(a.evidencia_nueva) : ""}
+    <p class="pie">Consulta ${esc(a.consulta_nueva)}, snapshot ${a.snapshot_version}.</p>`;
+  caja.prepend(div);
+  cargarLinea();
+}
+
+/* ------------------------------------------------------------------ */
+$("tipo").addEventListener("change", mostrarCampos);
+$("form-pregunta").addEventListener("submit", preguntar);
+$("form-correccion").addEventListener("submit", corregir);
+$("btn-integridad").addEventListener("click", verificar);
+$("vista").addEventListener("change", cargarLinea);
+$("recargar").addEventListener("click", () => { cargarLinea(); cargarProblemas(); });
+mostrarCampos();
+cargarLinea();
+cargarProblemas();
+conectarAlertas();
+$("investigador").addEventListener("change", conectarAlertas);
+</script>
+</body>
+</html>

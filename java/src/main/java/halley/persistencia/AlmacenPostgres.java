@@ -539,4 +539,51 @@ public final class AlmacenPostgres implements Almacen {
         }
     }
 
+
+    // ------------------------------------------------------------------
+    // Problemas de las fuentes
+    // ------------------------------------------------------------------
+
+    /**
+     * Lista los problemas con su evidencia. LEFT JOIN porque un problema
+     * puede no citar ningún registro (por ejemplo, "la fuente usa ';' como
+     * separador" habla del archivo entero, no de una línea).
+     */
+    @Override
+    public String problemasJson() throws AlmacenException {
+        String sql = """
+                SELECT p.id, p.fuente_id, p.linea, p.tipo, p.descripcion, p.crudo, p.severidad,
+                       array_remove(array_agg(pe.evidencia_id ORDER BY pe.evidencia_id), NULL) AS evidencia
+                FROM problemas p
+                LEFT JOIN problema_evidencia pe ON pe.problema_id = p.id
+                GROUP BY p.seq, p.id, p.fuente_id, p.linea, p.tipo, p.descripcion, p.crudo, p.severidad
+                ORDER BY p.seq
+                """;
+        try (Connection conn = bd.conectar();
+             PreparedStatement ps = conn.prepareStatement(sql);
+             ResultSet rs = ps.executeQuery()) {
+            ArrayNode lista = JSON.createArrayNode();
+            while (rs.next()) {
+                ObjectNode p = lista.addObject();
+                p.put("id", rs.getString("id"));
+                p.put("fuente", rs.getString("fuente_id"));
+                int linea = rs.getInt("linea");
+                if (rs.wasNull()) p.putNull("linea"); else p.put("linea", linea);
+                p.put("tipo", rs.getString("tipo"));
+                p.put("descripcion", rs.getString("descripcion"));
+                p.put("crudo", rs.getString("crudo"));
+                p.put("severidad", rs.getString("severidad"));
+                ArrayNode ev = p.putArray("evidencia");
+                for (String id : (String[]) rs.getArray("evidencia").getArray()) {
+                    ev.add(id);
+                }
+            }
+            return JSON.writeValueAsString(lista);
+        } catch (SQLException e) {
+            throw new AlmacenException("Base de datos no disponible: " + e.getMessage(), false, e);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("No se pudo escribir la lista de problemas", e);
+        }
+    }
+
 }

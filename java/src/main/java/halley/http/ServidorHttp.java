@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import halley.consultas.ResultadoConsulta;
+import halley.alertas.Vigilante;
 import halley.consultas.ServicioConsultas;
 import halley.custodia.ResultadoVerificacion;
 import halley.modelo.Correccion;
@@ -27,6 +28,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
@@ -66,6 +68,7 @@ public final class ServidorHttp {
     private final ExecutorService hilos;
     private final Almacen almacen;
     private final ServicioConsultas consultas;
+    private final Vigilante vigilante;
 
     /**
      * Crea el servidor (todavía no lo arranca).
@@ -80,6 +83,7 @@ public final class ServidorHttp {
     public ServidorHttp(int puerto, int cantidadHilos, Almacen almacen, Razonador razonador) throws IOException {
         this.almacen = almacen;
         this.consultas = new ServicioConsultas(almacen, razonador);
+        this.vigilante = new Vigilante(almacen, razonador, this.consultas, Duration.ofMillis(500));
         // El 0 del segundo argumento deja el tamaño de la cola de
         // conexiones pendientes en el valor por defecto del sistema.
         this.servidor = HttpServer.create(new InetSocketAddress(puerto), 0);
@@ -92,6 +96,9 @@ public final class ServidorHttp {
         servidor.createContext("/consultas", this::consultas);
         servidor.createContext("/integridad", this::integridad);
                 servidor.createContext("/correcciones", this::correcciones);
+                servidor.createContext("/problemas", this::problemas);
+                servidor.createContext("/alertas", this::alertas);
+                servidor.createContext("/", this::pagina);
     }
 
     /** Empieza a aceptar peticiones. */
@@ -104,6 +111,7 @@ public final class ServidorHttp {
      * terminen las peticiones en curso y luego apaga el pool de hilos.
      */
     public void detener() {
+        vigilante.detener();
         servidor.stop(2);
         hilos.shutdown();
         try {
@@ -208,6 +216,9 @@ public final class ServidorHttp {
         // 2. Guardar (dato rechazado -> 400; base caída -> 503).
         try {
             ResultadoLote r = almacen.guardar(lote);
+            if (r.eventosNuevos() + r.problemasNuevos() > 0) {
+                vigilante.evidenciaNueva();   // revisa las preguntas vigiladas, sin hacer esperar a quien envió
+            }
             ObjectNode cuerpo = JSON.createObjectNode();
             cuerpo.put("ok", true);
             cuerpo.put("eventos_nuevos", r.eventosNuevos());
@@ -251,6 +262,7 @@ public final class ServidorHttp {
             String investigador = cuerpo.path("investigador").asText("");
             String vista = cuerpo.path("vista").asText(Snapshot.CORREGIDA);
             ResultadoConsulta r = consultas.consultar(investigador, vista, cuerpo.get("pregunta"));
+            vigilante.recordar(investigador.trim(), vista, cuerpo.get("pregunta"), r);
 
             ObjectNode respuesta = JSON.createObjectNode();
             respuesta.put("consulta_id", r.consultaId());
@@ -295,6 +307,7 @@ public final class ServidorHttp {
         try {
             Correccion c = Correccion.desdeJson(leerJson(ex));
             ResultadoCorreccion r = almacen.corregir(c);
+            vigilante.evidenciaNueva();
 
             ObjectNode cuerpo = JSON.createObjectNode();
             cuerpo.put("ok", true);
@@ -343,6 +356,95 @@ public final class ServidorHttp {
             roto.put("motivo", r.motivo());
         }
         return cuerpo;
+    }
+
+    /**
+     * GET /problemas: los problemas de las fuentes, cada uno con su evidencia.
+     * Responde {"cantidad":n,"problemas":[...]}.
+     */
+    private void problemas(HttpExchange ex) throws IOException {
+        if (!"GET".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+            return;
+        }
+        try {
+            JsonNode lista = JSON.readTree(almacen.problemasJson());
+            ObjectNode cuerpo = JSON.createObjectNode();
+            cuerpo.put("cantidad", lista.size());
+            cuerpo.set("problemas", lista);
+            responderJson(ex, 200, cuerpo.toString());
+        } catch (AlmacenException e) {
+            responderError(ex, 503, e.getMessage());
+        }
+    }
+
+    /**
+     * GET /: la página de los investigadores (src/main/resources/web/index.html,
+     * empaquetada dentro de halley.jar). Este contexto atiende también toda
+     * ruta que no sea de otro manejador; esas responden 404.
+     */
+    private void pagina(HttpExchange ex) throws IOException {
+        String ruta = ex.getRequestURI().getPath();
+        if (!ruta.equals("/") && !ruta.equals("/index.html")) {
+            responderError(ex, 404, "no existe " + ruta);
+            return;
+        }
+        if (!"GET".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+            return;
+        }
+        try (InputStream in = ServidorHttp.class.getResourceAsStream("/web/index.html")) {
+            if (in == null) {
+                responderError(ex, 500, "falta web/index.html dentro del jar");
+                return;
+            }
+            byte[] html = in.readAllBytes();
+            ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+            ex.sendResponseHeaders(200, html.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(html);
+            }
+        }
+    }
+
+    /**
+     * GET /alertas?investigador=ana: canal SSE (Server-Sent Events) con las
+     * alertas de ESE investigador. La página lo abre con EventSource y queda
+     * escuchando; el servidor le escribe un evento cada vez que la evidencia
+     * nueva cambia la respuesta a una de sus preguntas.
+     *
+     * <p>La conexión queda abierta después de que este método termina: el
+     * hilo HTTP se libera y el vigilante escribe en ella cuando hace falta.
+     */
+    private void alertas(HttpExchange ex) throws IOException {
+        if (!"GET".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+            return;
+        }
+        String investigador = parametros(ex.getRequestURI()).getOrDefault("investigador", "").trim();
+        if (investigador.isEmpty()) {
+            responderError(ex, 400, "falta ?investigador=...");
+            return;
+        }
+        ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+        ex.getResponseHeaders().set("Cache-Control", "no-cache");
+        ex.sendResponseHeaders(200, 0);   // 0 = largo desconocido: la respuesta sigue abierta
+        OutputStream out = ex.getResponseBody();
+
+        vigilante.suscribir(investigador, (evento, json) -> {
+            // Formato SSE: "event: nombre\ndata: json\n\n"; un latido es un comentario ":\n\n".
+            String texto = evento == null ? ":\n\n" : "event: " + evento + "\ndata: " + json + "\n\n";
+            synchronized (out) {
+                try {
+                    out.write(texto.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    return true;
+                } catch (IOException e) {
+                    ex.close();   // la página se cerró: se libera la conexión
+                    return false;
+                }
+            }
+        });
     }
 
     // ------------------------------------------------------------------
