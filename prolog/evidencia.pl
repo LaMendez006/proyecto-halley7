@@ -51,7 +51,11 @@
        seg_a_hora/2           % +Segundos, -Texto   "HH:MM:SS"
    ]).
 
+:- if(exists_source(library(json))).       % SWI-Prolog 9.3 o superior
+:- use_module(library(json)).
+:- else.                                    % SWI-Prolog 9.0 a 9.2
 :- use_module(library(http/json)).
+:- endif.
 :- use_module(library(http/http_open)).
 :- use_module(estacion, [resolver_persona/2]).
 :- use_module(library(lists)).

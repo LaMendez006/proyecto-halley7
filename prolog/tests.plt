@@ -8,7 +8,11 @@
 :- use_module(library(plunit)).
 :- use_module(library(csv)).
 :- use_module(library(lists)).
+:- if(exists_source(library(json))).       % SWI-Prolog 9.3 o superior
+:- use_module(library(json)).
+:- else.                                    % SWI-Prolog 9.0 a 9.2
 :- use_module(library(http/json)).
+:- endif.
 
 %  Carpeta de este archivo, para cargar los módulos y los CSV con
 %  rutas que funcionen desde cualquier carpeta.
