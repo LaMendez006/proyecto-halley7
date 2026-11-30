@@ -1,5 +1,7 @@
 package halley.http;
 
+import halley.modelo.ResultadoCorreccion;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -9,6 +11,7 @@ import com.sun.net.httpserver.HttpServer;
 import halley.consultas.ResultadoConsulta;
 import halley.consultas.ServicioConsultas;
 import halley.custodia.ResultadoVerificacion;
+import halley.modelo.Correccion;
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
@@ -88,6 +91,7 @@ public final class ServidorHttp {
         servidor.createContext("/evidencia", this::evidencia);
         servidor.createContext("/consultas", this::consultas);
         servidor.createContext("/integridad", this::integridad);
+                servidor.createContext("/correcciones", this::correcciones);
     }
 
     /** Empieza a aceptar peticiones. */
@@ -268,6 +272,44 @@ public final class ServidorHttp {
         }
     }
 
+    /**
+     * POST /correcciones: una agencia corrige un campo de un registro.
+     * <pre>
+     * {"evidencia_id":"tarj-000004", "campo":"ts_utc", "valor_nuevo":"2041-06-14T01:17:33Z",
+     *  "motivo":"reloj del lector P4 adelantado 3 minutos", "autor":"agencia-chile"}
+     * </pre>
+     * La evidencia original no se toca: la corrección queda como una versión
+     * nueva, con su eslabón, y la vista corregida la aplica. Respuestas:
+     * <ul>
+     *   <li>200: {"ok":true,"correccion_id":...,"evidencia_id":...,"version":n,"ultimo_seq":N}</li>
+     *   <li>400: falta un dato, el campo no se puede corregir, el valor no es
+     *       válido, o el registro o la referencia no existen.</li>
+     *   <li>503: la base no está disponible.</li>
+     * </ul>
+     */
+    private void correcciones(HttpExchange ex) throws IOException {
+        if (!"POST".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use POST");
+            return;
+        }
+        try {
+            Correccion c = Correccion.desdeJson(leerJson(ex));
+            ResultadoCorreccion r = almacen.corregir(c);
+
+            ObjectNode cuerpo = JSON.createObjectNode();
+            cuerpo.put("ok", true);
+            cuerpo.put("correccion_id", r.correccionId());
+            cuerpo.put("evidencia_id", r.evidenciaId());
+            cuerpo.put("version", r.version());
+            cuerpo.put("ultimo_seq", r.seq());
+            responderJson(ex, 200, cuerpo.toString());
+        } catch (IllegalArgumentException | JsonProcessingException e) {
+            responderError(ex, 400, e.getMessage());
+        } catch (AlmacenException e) {
+            System.err.println("POST /correcciones: " + e.getMessage());
+            responderError(ex, e.esDatoInvalido() ? 400 : 503, e.getMessage());
+        }
+    }
     /**
      * GET /integridad: recalcula la cadena de hashes.
      * Responde 200 con {"ok":true,...} si todo cuadra, o 200 con
