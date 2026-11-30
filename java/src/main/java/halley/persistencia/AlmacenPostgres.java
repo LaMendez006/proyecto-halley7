@@ -9,10 +9,12 @@ import halley.custodia.LectorCanonico;
 import halley.custodia.ResultadoVerificacion;
 import halley.custodia.Sha256;
 import halley.custodia.VerificadorCadena;
+import halley.modelo.Correccion;
 import halley.modelo.EventoEntrada;
 import halley.modelo.Lote;
 import halley.modelo.ProblemaEntrada;
 import halley.modelo.RegistroConsulta;
+import halley.modelo.ResultadoCorreccion;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 
@@ -24,6 +26,8 @@ import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashSet;
+import java.util.Map;
+import java.util.UUID;
 /**
  * Almacén de evidencia en PostgreSQL con cadena de hashes.
  *
@@ -452,4 +456,87 @@ public final class AlmacenPostgres implements Almacen {
             }
         }
     }
+    // ------------------------------------------------------------------
+    // Correcciones
+    // ------------------------------------------------------------------
+
+    /**
+     * Para los campos que apuntan a una tabla de referencia, en qué tabla
+     * debe existir el valor nuevo. La columna valor_nuevo es texto (sirve
+     * para cualquier campo), así que la base no puede poner una llave
+     * foránea: la comprobación se hace aquí.
+     */
+    private static final Map<String, String> REFERENCIA = Map.of(
+            "persona_id", "SELECT 1 FROM personas WHERE id = ?",
+            "tarjeta_codigo", "SELECT 1 FROM tarjetas WHERE codigo = ?",
+            "modulo_id", "SELECT 1 FROM modulos WHERE id = ?");
+
+    /**
+     * Guarda la corrección en UNA transacción y con el candado de la cadena:
+     * <ol>
+     *   <li>Comprueba que el valor nuevo exista en su tabla de referencia.</li>
+     *   <li>Calcula la versión: la última de ese registro + 1. Con el candado
+     *       tomado, dos correcciones simultáneas no pueden sacar el mismo número.</li>
+     *   <li>Inserta en correcciones y agrega su eslabón.</li>
+     * </ol>
+     * Si el registro de evidencia no existe, la llave foránea lo rechaza.
+     */
+    @Override
+    public ResultadoCorreccion corregir(Correccion c) throws AlmacenException {
+        try (Connection conn = bd.conectar()) {
+            conn.setAutoCommit(false);
+            try {
+                tomarCandado(conn);
+
+                String consulta = REFERENCIA.get(c.campo());
+                if (consulta != null) {
+                    try (PreparedStatement ps = conn.prepareStatement(consulta)) {
+                        ps.setString(1, c.valorNuevo());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            if (!rs.next()) {
+                                conn.rollback();
+                                throw new AlmacenException("Dato rechazado: '" + c.valorNuevo()
+                                        + "' no existe como " + c.campo(), true, null);
+                            }
+                        }
+                    }
+                }
+
+                int version;
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT coalesce(max(version), 0) + 1 FROM correcciones WHERE evidencia_id = ?")) {
+                    ps.setString(1, c.evidenciaId());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        rs.next();
+                        version = rs.getInt(1);
+                    }
+                }
+
+                String id = "corr-" + UUID.randomUUID().toString().substring(0, 12);
+                try (PreparedStatement ps = conn.prepareStatement("""
+                        INSERT INTO correcciones (id, evidencia_id, version, campo, valor_nuevo, motivo, autor)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """)) {
+                    ps.setString(1, id);
+                    ps.setString(2, c.evidenciaId());
+                    ps.setInt(3, version);
+                    ps.setString(4, c.campo());
+                    ps.setString(5, c.valorNuevo());
+                    ps.setString(6, c.motivo());
+                    ps.setString(7, c.autor());
+                    ps.executeUpdate();
+                }
+                long seq = encadenar(conn, "correcciones", id);
+
+                conn.commit();
+                return new ResultadoCorreccion(id, c.evidenciaId(), version, seq);
+            } catch (SQLException e) {
+                conn.rollback();
+                throw e;
+            }
+        } catch (SQLException e) {
+            throw convertir(e);
+        }
+    }
+
 }

@@ -1,7 +1,10 @@
 package halley.persistencia;
+
 import halley.custodia.ResultadoVerificacion;
+import halley.modelo.Correccion;
 import halley.modelo.Lote;
 import halley.modelo.RegistroConsulta;
+import halley.modelo.ResultadoCorreccion;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
 
@@ -53,7 +56,6 @@ public interface Almacen {
      */
     long guardarConsulta(RegistroConsulta registro) throws AlmacenException;
 
-    
     /**
      * Recalcula toda la cadena de hashes y dice si la evidencia está íntegra
      * o cuál es el primer registro alterado.
@@ -66,5 +68,19 @@ public interface Almacen {
      */
     default ResultadoVerificacion verificar() throws AlmacenException {
         throw new AlmacenException("Este almacén no sabe verificar la cadena", false, null);
+    }
+
+    /**
+     * Guarda una corrección como una versión nueva de un campo, con su
+     * eslabón en la cadena. La fila original de evidencia NO se toca.
+     *
+     * <p>Método {@code default}, como verificar(): los almacenes falsos de
+     * las pruebas no tienen que implementarlo.
+     *
+     * @throws AlmacenException si el registro no existe o el valor nuevo no
+     *         es válido (dato inválido: 400), o si la base no está disponible
+     */
+    default ResultadoCorreccion corregir(Correccion correccion) throws AlmacenException {
+        throw new AlmacenException("Este almacén no acepta correcciones", false, null);
     }
 }
