@@ -32,9 +32,11 @@ Ya están implementados y probados:
 - `Parser.Bitacora`: agrupa entradas partidas, lee `DD/MM`, reconoce horas
   exactas y aproximadas, y registra los alias mencionados sin asignarle una
   persona a la nota.
+- `Validacion`: cruza los eventos y registra contradicciones con los ids de
+  la evidencia: corte, restablecimiento, RAD con baterías y accesos
+  concedidos sin permiso. No modifica los eventos.
 
-Los seis parsers de evidencia están listos. La validación de
-contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
+La línea de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos
 
