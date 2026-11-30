@@ -24,6 +24,7 @@ import Parser.Presencia
 import Parser.Temperatura
 import Parser.Energia
 import Parser.Radio
+import Parser.Bitacora
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -141,6 +142,19 @@ radioTXT = T.unlines
   , "[02:23] jefe: Volvió la energía. ¿Alguien ha visto a Irene?"
   , "[02:24] Marta Ruiz: La dejé en generadores a la una y media. Estaba bien."
   , "[02:31] Luka: Durante el corte escuché la puerta exterior. Pensé que era el viento."
+  ]
+
+bitacoraTXT :: Text
+bitacoraTXT = T.unlines
+  [ "BITÁCORA DEL JEFE DE ESTACIÓN (manuscrita, digitalizada)"
+  , "12/06 - Día 4. Petrov dice que perdió su tarjeta de acceso. Le haré una nueva cuando pase la"
+  , "tormenta."
+  , "13/06 - Día 5. La doctora Valcárcel insiste otra vez en salir a revisar la antena del sur. Le"
+  , "dije que no hasta que pase la tormenta."
+  , "14/06 - Día 6, 01:50 aprox. Sin luz otra vez. Escribo con linterna en el comedor. Kimura con"
+  , "fiebre, el doc está con ella."
+  , "14/06 - Día 6, 03:00. Irene no aparece. Revisamos todos los módulos. La puerta exterior estaba"
+  , "cerrada, pero el almacén estaba helado."
   ]
 
 eventoEjemplo :: Evento
@@ -623,6 +637,71 @@ main = hspec $ do
           let (ps, es) = parseRadio tabla contenido
           length es `shouldBe` 8
           length ps `shouldBe` 2
+
+  describe "Parser.Bitacora" $ do
+    let (problemas, eventos) = parseBitacora bitacoraTXT
+
+    it "lee 4 entradas y registra los alias mencionados" $ do
+      length eventos `shouldBe` 4
+      map pTipo problemas `shouldMatchList`
+        [AliasUsado, AliasAmbiguo, AliasUsado]
+
+    it "une la entrada partida en dos líneas" $
+      case eventoPorId "bit-000002" eventos of
+        Just e -> case evTipo e of
+          NotaBitacora texto ->
+            texto `shouldSatisfy` T.isSuffixOf "tormenta."
+          otro -> expectationFailure ("tipo inesperado: " ++ show otro)
+        Nothing -> expectationFailure "no se leyó la entrada del 12/06"
+
+    it "deja la entrada del 12/06 sin hora exacta" $ do
+      let encontrado = eventoPorId "bit-000002" eventos
+      fmap evHora encontrado `shouldBe` Just HoraDesconocida
+      fmap evEstado encontrado `shouldBe` Just EstadoValido
+
+    it "no inventa una persona para la nota" $
+      fmap evPersona (eventoPorId "bit-000002" eventos) `shouldBe` Just Nothing
+
+    it "resuelve la doctora Valcárcel por el apellido" $ do
+      let encontrado = problemaPorTipo AliasUsado problemas
+      fmap pEvidencia encontrado `shouldBe` Just ["bit-000004"]
+
+    it "marca el doc como ambiguo" $ do
+      let encontrado = problemaPorTipo AliasAmbiguo problemas
+      fmap pEvidencia encontrado `shouldBe` Just ["bit-000006"]
+
+    it "deja 01:50 como hora aproximada" $ do
+      let encontrado = eventoPorId "bit-000006" eventos
+      fmap evHora encontrado `shouldBe`
+        Just (Aproximada (del14 1 50 0) 10)
+
+    it "lee 03:00 como hora exacta" $
+      fmap evHora (eventoPorId "bit-000008" eventos) `shouldBe`
+        Just (Exacta (del14 3 0 0))
+
+    it "registra una fecha inválida" $ do
+      let (ps, es) = parseBitacora "32/06 - Día 1. Nota"
+      map pTipo ps `shouldContain` [Corrupto]
+      fmap evEstado (eventoPorId "bit-000001" es) `shouldBe`
+        Just EstadoCorrupto
+
+    it "registra una hora inválida" $ do
+      let (ps, es) = parseBitacora "14/06 - Día 6, 99:99. Nota"
+      map pTipo ps `shouldContain` [HoraFormatoRaro]
+      fmap evHora (eventoPorId "bit-000001" es) `shouldBe`
+        Just HoraDesconocida
+      fmap evEstado (eventoPorId "bit-000001" es) `shouldBe`
+        Just EstadoCorrupto
+
+    it "procesa la bitacora.txt real" $ do
+      bytes <- BS.readFile "../data/entrada/bitacora.txt"
+      case decodificarUtf8 bytes of
+        Left errorDecodificacion ->
+          expectationFailure (T.unpack errorDecodificacion)
+        Right contenido -> do
+          let (ps, es) = parseBitacora contenido
+          length es `shouldBe` 4
+          length ps `shouldBe` 3
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do

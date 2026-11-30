@@ -29,9 +29,12 @@ Ya están implementados y probados:
 - `Parser.Radio`: une mensajes partidos en varias líneas, resuelve el
   hablante y registra los alias `jefe` y `Luka`; una hora inválida deja el
   mensaje como corrupto.
+- `Parser.Bitacora`: agrupa entradas partidas, lee `DD/MM`, reconoce horas
+  exactas y aproximadas, y registra los alias mencionados sin asignarle una
+  persona a la nota.
 
-El parser de la fuente restante, la validación de contradicciones, la línea
-de tiempo y la CLI llegan en las siguientes ramas.
+Los seis parsers de evidencia están listos. La validación de
+contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos
 
@@ -39,8 +42,11 @@ Desde `haskell/`:
 
 ```bash
 cabal build all
-cabal test
+cabal exec ghci -- -isrc test/Spec.hs -e main
 ```
+
+`cabal test` también funciona, pero en este equipo Smart App Control bloquea
+el ejecutable de pruebas recién compilado; por eso se usa GHCi.
 
 Las pruebas cubren la conversión de epoch, los formatos de hora, la
 resolución de alias (incluidos `doc` y `la doctora` como ambiguos), los
