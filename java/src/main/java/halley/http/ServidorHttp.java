@@ -92,6 +92,8 @@ public final class ServidorHttp {
         servidor.createContext("/consultas", this::consultas);
         servidor.createContext("/integridad", this::integridad);
                 servidor.createContext("/correcciones", this::correcciones);
+                servidor.createContext("/problemas", this::problemas);
+                servidor.createContext("/", this::pagina);
     }
 
     /** Empieza a aceptar peticiones. */
@@ -343,6 +345,55 @@ public final class ServidorHttp {
             roto.put("motivo", r.motivo());
         }
         return cuerpo;
+    }
+
+    /**
+     * GET /problemas: los problemas de las fuentes, cada uno con su evidencia.
+     * Responde {"cantidad":n,"problemas":[...]}.
+     */
+    private void problemas(HttpExchange ex) throws IOException {
+        if (!"GET".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+            return;
+        }
+        try {
+            JsonNode lista = JSON.readTree(almacen.problemasJson());
+            ObjectNode cuerpo = JSON.createObjectNode();
+            cuerpo.put("cantidad", lista.size());
+            cuerpo.set("problemas", lista);
+            responderJson(ex, 200, cuerpo.toString());
+        } catch (AlmacenException e) {
+            responderError(ex, 503, e.getMessage());
+        }
+    }
+
+    /**
+     * GET /: la página de los investigadores (src/main/resources/web/index.html,
+     * empaquetada dentro de halley.jar). Este contexto atiende también toda
+     * ruta que no sea de otro manejador; esas responden 404.
+     */
+    private void pagina(HttpExchange ex) throws IOException {
+        String ruta = ex.getRequestURI().getPath();
+        if (!ruta.equals("/") && !ruta.equals("/index.html")) {
+            responderError(ex, 404, "no existe " + ruta);
+            return;
+        }
+        if (!"GET".equals(ex.getRequestMethod())) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+            return;
+        }
+        try (InputStream in = ServidorHttp.class.getResourceAsStream("/web/index.html")) {
+            if (in == null) {
+                responderError(ex, 500, "falta web/index.html dentro del jar");
+                return;
+            }
+            byte[] html = in.readAllBytes();
+            ex.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
+            ex.sendResponseHeaders(200, html.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(html);
+            }
+        }
     }
 
     // ------------------------------------------------------------------
