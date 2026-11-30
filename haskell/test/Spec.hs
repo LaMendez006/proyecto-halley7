@@ -383,6 +383,13 @@ main = hspec $ do
       fmap evHora (eventoPorId "tarj-000002" es) `shouldBe`
         Just HoraDesconocida
 
+    it "no guarda el CR de Windows en la línea cruda" $ do
+      let (_, es) = parseTarjetas tabla
+            "fecha_hora,tarjeta,puerta,desde,hacia,resultado\r\n\
+            \2041-06-14T00:12:04,IV-07,P2,DOR,LAB-A,OK\r\n"
+      fmap evCrudo (eventoPorId "tarj-000002" es) `shouldBe`
+        Just "2041-06-14T00:12:04,IV-07,P2,DOR,LAB-A,OK"
+
     it "procesa el tarjetas.csv real" $ do
       bytes <- BS.readFile "../data/entrada/tarjetas.csv"
       case decodificarUtf8 bytes of

@@ -35,7 +35,7 @@ preparar = prepararCon ','
 -- | Igual que 'preparar', para archivos con otro separador.
 prepararCon :: Char -> Fuente -> [Text] -> Text -> ([Problema], [(Int, Text)])
 prepararCon separador fuente esperado txt =
-  case zip [1 ..] (map quitarBOM (T.lines txt)) of
+  case zip [1 ..] (map limpiarLinea (T.lines txt)) of
     [] ->
       ([problema fuente 1 Corrupto "archivo vacío" "" Alta], [])
     ((n, primera):resto)
@@ -53,8 +53,8 @@ esEncabezadoCon :: Char -> [Text] -> Text -> Bool
 esEncabezadoCon separador esperado linea =
   map (T.toLower . T.strip) (T.splitOn (T.singleton separador) linea) == esperado
 
-quitarBOM :: Text -> Text
-quitarBOM = T.dropWhile (== '\xfeff')
+limpiarLinea :: Text -> Text
+limpiarLinea = T.dropWhileEnd (== '\r') . T.dropWhile (== '\xfeff')
 
 -- | Problema con un id determinista a partir de la fuente y la línea.
 problema :: Fuente -> Int -> TipoProblema -> Text -> Text -> Severidad -> Problema
