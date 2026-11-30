@@ -594,6 +594,26 @@ main = hspec $ do
       fmap evPersona (eventoPorId "rad-000010" eventos) `shouldBe`
         Just (Just (Conocida (PersonaId "petrov")))
 
+    it "deja doc como hablante ambiguo" $ do
+      let (ps, es) = parseRadio tabla "[01:27] doc: revisar a Kimura"
+      map pTipo ps `shouldContain` [AliasAmbiguo]
+      fmap evEstado (eventoPorId "rad-000001" es) `shouldBe`
+        Just EstadoAmbiguo
+
+    it "registra una hora de radio inválida" $ do
+      let (ps, es) = parseRadio tabla "[99:99] Petrov: hola"
+      map pTipo ps `shouldContain` [HoraFormatoRaro]
+      fmap evHora (eventoPorId "rad-000001" es) `shouldBe`
+        Just HoraDesconocida
+      fmap evEstado (eventoPorId "rad-000001" es) `shouldBe`
+        Just EstadoCorrupto
+
+    it "registra un hablante desconocido" $ do
+      let (ps, es) = parseRadio tabla "[01:00] Nadie: hola"
+      map pTipo ps `shouldContain` [Corrupto]
+      fmap evEstado (eventoPorId "rad-000001" es) `shouldBe`
+        Just EstadoSospechoso
+
     it "procesa el radio.txt real" $ do
       bytes <- BS.readFile "../data/entrada/radio.txt"
       case decodificarUtf8 bytes of
