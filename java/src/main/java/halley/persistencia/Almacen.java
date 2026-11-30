@@ -83,4 +83,19 @@ public interface Almacen {
     default ResultadoCorreccion corregir(Correccion correccion) throws AlmacenException {
         throw new AlmacenException("Este almacén no acepta correcciones", false, null);
     }
+
+    /**
+     * Todos los problemas encontrados en las fuentes, en orden de llegada,
+     * cada uno con los ids de la evidencia que lo sustenta. Lo usan la
+     * página web y el informe de Julia (GET /problemas).
+     *
+     * <p>Método {@code default}: los almacenes falsos de las pruebas no
+     * tienen que implementarlo.
+     *
+     * @return un arreglo JSON, como texto
+     * @throws AlmacenException si la base no está disponible
+     */
+    default String problemasJson() throws AlmacenException {
+        throw new AlmacenException("Este almacén no lista problemas", false, null);
+    }
 }
