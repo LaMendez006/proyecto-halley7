@@ -21,6 +21,7 @@ import Json
 import Codificacion
 import Parser.Tarjetas
 import Parser.Presencia
+import Parser.Temperatura
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -86,6 +87,25 @@ presenciaCSV = T.unlines
   , "02.20;GEN;0"
   , "02.20;RAD;2"
   , "02.20;ALM;0"
+  ]
+
+temperaturaCSV :: Text
+temperaturaCSV = T.unlines
+  [ "epoch,sensor,celsius"
+  , "2254786200,T-ALM,12.0"
+  , "2254786200,T-EXT,-38.2"
+  , "2254786800,T-ALM,12.1"
+  , "2254786800,T-EXT,-38.4"
+  , "2254787400,T-ALM,11.8"
+  , "2254787400,T-EXT,-38.9"
+  , "2254787700,T-ALM,2.9"
+  , "2254787700,T-EXT,-39.0"
+  , "2254788000,T-ALM,-6.3"
+  , "2254788000,T-EXT,-39.1"
+  , "2254788600,T-ALM,-7.1"
+  , "2254788600,T-EXT,-39.3"
+  , "2254789200,T-ALM,-7.4"
+  , "2254789200,T-EXT,-39.2"
   ]
 
 eventoEjemplo :: Evento
@@ -388,6 +408,51 @@ main = hspec $ do
           let (ps, es) = parsePresencia contenido
           length es `shouldBe` 15
           length ps `shouldBe` 2
+
+  describe "Parser.Temperatura" $ do
+    let (problemas, eventos) = parseTemperatura temperaturaCSV
+
+    it "lee 14 lecturas sin problemas" $ do
+      length eventos `shouldBe` 14
+      problemas `shouldBe` []
+
+    it "convierte el epoch de la primera lectura de ALM" $ do
+      let encontrado = eventoPorId "temp-000002" eventos
+      fmap evHora encontrado `shouldBe` Just (Exacta (del14 1 30 0))
+      fmap evTipo encontrado `shouldBe` Just (LecturaTemperatura TAlm 12.0)
+
+    it "separa la lectura exterior" $
+      fmap evTipo (eventoPorId "temp-000003" eventos) `shouldBe`
+        Just (LecturaTemperatura TExt (-38.2))
+
+    it "convierte 2254787400 a 01:50" $
+      fmap evHora (eventoPorId "temp-000006" eventos) `shouldBe`
+        Just (Exacta (del14 1 50 0))
+
+    it "conserva la caída fuerte de ALM" $ do
+      fmap evTipo (eventoPorId "temp-000008" eventos) `shouldBe`
+        Just (LecturaTemperatura TAlm 2.9)
+      fmap evTipo (eventoPorId "temp-000010" eventos) `shouldBe`
+        Just (LecturaTemperatura TAlm (-6.3))
+
+    it "registra filas con epoch, sensor o celsius inválido" $ do
+      let (ps, es) = parseTemperatura
+            "epoch,sensor,celsius\nabc,T-ALM,1.0\n2254786200,T-X,1.0\n2254786200,T-ALM,xx"
+      length (filter ((== Corrupto) . pTipo) ps) `shouldBe` 3
+      length (filter ((== EstadoCorrupto) . evEstado) es) `shouldBe` 3
+      case eventoPorId "temp-000002" es of
+        Just e -> evTipo e `shouldBe` TemperaturaIlegible "abc,T-ALM,1.0"
+        Nothing -> expectationFailure "no se guardó la lectura corrupta"
+
+    it "procesa el temperatura.csv real" $ do
+      bytes <- BS.readFile "../data/entrada/temperatura.csv"
+      case decodificarUtf8 bytes of
+        Left errorDecodificacion ->
+          expectationFailure (T.unpack errorDecodificacion)
+        Right contenido -> do
+          let (ps, es) = parseTemperatura contenido
+          length es `shouldBe` 14
+          ps `shouldBe` []
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do

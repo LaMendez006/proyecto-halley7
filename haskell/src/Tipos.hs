@@ -63,6 +63,7 @@ data TipoEvento
   | PresenciaIlegible Text
   | PresenciaSinEnergia
   | LecturaTemperatura Sensor Double
+  | TemperaturaIlegible Text
   | CorteEnergia [Modulo] (Maybe Text)
   | EnergiaRestablecida
   | ConsumoElectrico [(Modulo, Double)]
