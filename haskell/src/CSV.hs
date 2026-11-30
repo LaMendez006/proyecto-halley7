@@ -7,7 +7,9 @@
 -- recuperados no las usan; si aparecen, se registran como fila corrupta.
 module CSV
   ( campos
+  , camposCon
   , preparar
+  , prepararCon
   , problema
   , pad3
   , pad6
@@ -19,28 +21,37 @@ import Tipos
 
 -- | Separa una línea por comas y limpia espacios de cada campo.
 campos :: Text -> [Text]
-campos = map T.strip . T.splitOn ","
+campos = camposCon ','
+
+-- | Igual que 'campos', pero con otro separador (por ejemplo ';').
+camposCon :: Char -> Text -> [Text]
+camposCon separador = map T.strip . T.splitOn (T.singleton separador)
 
 -- | Salta la cabecera esperada. Si no coincide, la registra como problema
 -- y sigue parseando desde la primera línea: nada se descarta en silencio.
 preparar :: Fuente -> [Text] -> Text -> ([Problema], [(Int, Text)])
-preparar fuente esperado txt =
+preparar = prepararCon ','
+
+-- | Igual que 'preparar', para archivos con otro separador.
+prepararCon :: Char -> Fuente -> [Text] -> Text -> ([Problema], [(Int, Text)])
+prepararCon separador fuente esperado txt =
   case zip [1 ..] (map quitarBOM (T.lines txt)) of
     [] ->
       ([problema fuente 1 Corrupto "archivo vacío" "" Alta], [])
     ((n, primera):resto)
-      | esEncabezado esperado primera -> ([], resto)
+      | esEncabezadoCon separador esperado primera -> ([], resto)
       | otherwise ->
           ( [ problema fuente n Corrupto
-                ("encabezado inesperado; se esperaba: " <> T.intercalate "," esperado)
+                ("encabezado inesperado; se esperaba: "
+                 <> T.intercalate (T.singleton separador) esperado)
                 primera Media
             ]
           , (n, primera) : resto
           )
 
-esEncabezado :: [Text] -> Text -> Bool
-esEncabezado esperado linea =
-  map (T.toLower . T.strip) (T.splitOn "," linea) == esperado
+esEncabezadoCon :: Char -> [Text] -> Text -> Bool
+esEncabezadoCon separador esperado linea =
+  map (T.toLower . T.strip) (T.splitOn (T.singleton separador) linea) == esperado
 
 quitarBOM :: Text -> Text
 quitarBOM = T.dropWhile (== '\xfeff')
