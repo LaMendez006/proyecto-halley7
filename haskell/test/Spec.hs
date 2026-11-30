@@ -6,7 +6,9 @@ import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KM
 import qualified Data.ByteString as BS
 import Data.Either (isLeft)
-import Data.List (find)
+import Data.Foldable (toList)
+import Data.List (elemIndex, find)
+import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, listToMaybe)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -26,6 +28,7 @@ import Parser.Energia
 import Parser.Radio
 import Parser.Bitacora
 import Validacion
+import Timeline
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -742,6 +745,58 @@ main = hspec $ do
 
     it "no inventa contradicciones sin evidencia" $
       validar tabla [] `shouldBe` []
+
+  describe "Timeline" $ do
+    let tabla = construirIdentidad personasBase
+        (_, evTarjetas) = parseTarjetas tabla tarjetasCSV
+        (_, evPresencia) = parsePresencia presenciaCSV
+        (_, evTemperatura) = parseTemperatura temperaturaCSV
+        (_, evEnergia) = parseEnergia energiaJSON
+        (_, evRadio) = parseRadio tabla radioTXT
+        (_, evBitacora) = parseBitacora bitacoraTXT
+        todos = concat
+          [evTarjetas, evPresencia, evTemperatura, evEnergia, evRadio, evBitacora]
+        timeline = construirTimeline todos
+        eventos = tlEventos timeline
+
+    it "conserva 56 eventos y deja fuera el corrupto" $ do
+      length eventos `shouldBe` 56
+      eventoPorId "tarj-000008" eventos `shouldBe` Nothing
+
+    it "ordena por UTC y deja las notas sin hora al final" $ do
+      fmap evId (listToMaybe eventos) `shouldBe` Just "tarj-000002"
+      map evId (drop (length eventos - 2) eventos) `shouldBe`
+        ["bit-000002", "bit-000004"]
+
+    it "ubica la nota aproximada de 01:50 antes de radio 02:00" $ do
+      let ids = map evId eventos
+      case (elemIndex "bit-000006" ids, elemIndex "rad-000007" ids) of
+        (Just a, Just b) -> a `shouldSatisfy` (< b)
+        _ -> expectationFailure "faltan eventos en la línea de tiempo"
+
+    it "marca la ventana del apagón de 01:40 a 02:15" $
+      case tlSinDatos timeline of
+        [intervalo] -> do
+          isDesde intervalo `shouldBe` del14 1 40 0
+          isHasta intervalo `shouldBe` del14 2 15 0
+        _ -> expectationFailure "se esperaba un solo intervalo sin datos"
+
+    it "agrupa por módulo y por persona" $ do
+      M.member ALM (tlPorModulo timeline) `shouldBe` True
+      M.member RAD (tlPorModulo timeline) `shouldBe` True
+      M.member (PersonaId "valcarcel") (tlPorPersona timeline) `shouldBe` True
+      M.member (PersonaId "petrov") (tlPorPersona timeline) `shouldBe` True
+
+    it "serializa eventos, intervalos y agrupaciones" $ do
+      let json = timelineAJson timeline
+      case campo "eventos" json of
+        Just (Array xs) -> length (toList xs) `shouldBe` 56
+        otro -> expectationFailure ("eventos inesperado: " ++ show otro)
+      case campo "sin_datos" json of
+        Just (Array xs) -> length (toList xs) `shouldBe` 1
+        otro -> expectationFailure ("sin_datos inesperado: " ++ show otro)
+      (campo "ALM" =<< campo "por_modulo" json) `shouldSatisfy` isJust
+      (campo "valcarcel" =<< campo "por_persona" json) `shouldSatisfy` isJust
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do

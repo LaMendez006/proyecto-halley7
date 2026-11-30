@@ -27,6 +27,7 @@ library
                       Parser.Radio
                       Parser.Bitacora
                       Validacion
+                      Timeline
 
 executable halley-integrador
     import:           comun

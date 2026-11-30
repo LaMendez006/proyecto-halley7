@@ -13,6 +13,7 @@ module Json
   , problemasAJson
   , tipoEventoTexto
   , datosEvento
+  , isoUtc
   ) where
 
 import Control.Applicative ((<|>))
