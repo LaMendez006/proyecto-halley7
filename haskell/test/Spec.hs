@@ -25,6 +25,7 @@ import Parser.Temperatura
 import Parser.Energia
 import Parser.Radio
 import Parser.Bitacora
+import Validacion
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -702,6 +703,27 @@ main = hspec $ do
           let (ps, es) = parseBitacora contenido
           length es `shouldBe` 4
           length ps `shouldBe` 3
+
+  describe "Validacion" $ do
+    let tabla = construirIdentidad personasBase
+        (_, evTarjetas) = parseTarjetas tabla tarjetasCSV
+        (_, evPresencia) = parsePresencia presenciaCSV
+        (_, evTemperatura) = parseTemperatura temperaturaCSV
+        (_, evEnergia) = parseEnergia energiaJSON
+        (_, evRadio) = parseRadio tabla radioTXT
+        (_, evBitacora) = parseBitacora bitacoraTXT
+        todos = concat
+          [evTarjetas, evPresencia, evTemperatura, evEnergia, evRadio, evBitacora]
+        problemas = validar tabla todos
+
+    it "encuentra las tres contradicciones de la noche" $ do
+      length problemas `shouldBe` 3
+      map pTipo problemas `shouldBe` [Contradiccion, Contradiccion, Contradiccion]
+      map pEvidencia problemas `shouldMatchList`
+        [ ["ene-000002", "rad-000006", "bit-000006"]
+        , ["ene-000003", "rad-000008"]
+        , ["ene-000002", "rad-000007"]
+        ]
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do

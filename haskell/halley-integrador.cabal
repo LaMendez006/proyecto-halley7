@@ -26,6 +26,7 @@ library
                       Parser.Energia
                       Parser.Radio
                       Parser.Bitacora
+                      Validacion
 
 executable halley-integrador
     import:           comun
