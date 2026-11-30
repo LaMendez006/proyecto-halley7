@@ -507,6 +507,35 @@ main = hspec $ do
       fmap evHora (eventoPorId "ene-000004" eventos) `shouldBe`
         Just (Exacta (del14 2 20 0))
 
+    it "registra un JSON inválido" $ do
+      let (ps, es) = parseEnergia "{ no es json"
+      length ps `shouldBe` 1
+      es `shouldBe` []
+
+    it "registra la falta de 'registros'" $ do
+      let (ps, es) = parseEnergia "{\"estacion\":\"Halley-7\"}"
+      map pTipo ps `shouldContain` [Corrupto]
+      es `shouldBe` []
+
+    it "conserva un registro ilegible como evento corrupto" $ do
+      let (ps, es) = parseEnergia
+            "{\"registros\":[{\"ts\":\"mal\",\"tipo\":\"lectura\",\"consumo_kw\":{}}]}"
+      map pTipo ps `shouldContain` [Corrupto]
+      case eventoPorId "ene-000001" es of
+        Just e -> do
+          evEstado e `shouldBe` EstadoCorrupto
+          evHora e `shouldBe` HoraDesconocida
+        Nothing -> expectationFailure "no se guardó el evento corrupto"
+
+    it "conserva los módulos válidos de un corte parcial" $ do
+      let (ps, es) = parseEnergia
+            "{\"registros\":[{\"ts\":\"2041-06-14T01:40:00\",\"tipo\":\"corte\",\"afecta\":[\"COM\",\"NOEXISTE\"]}]}"
+      map pTipo ps `shouldContain` [Corrupto]
+      fmap evTipo (eventoPorId "ene-000001" es) `shouldBe`
+        Just (CorteEnergia [COM] Nothing)
+      fmap evEstado (eventoPorId "ene-000001" es) `shouldBe`
+        Just EstadoSospechoso
+
     it "procesa el energia.json real" $ do
       bytes <- BS.readFile "../data/entrada/energia.json"
       case decodificarUtf8 bytes of
