@@ -174,3 +174,137 @@ Formato de cada entrada: **fecha · autor · problema · alternativas considerad
   - `127.0.0.1`.
 - **Decisión:** `127.0.0.1` por defecto en Julia y en Prolog.
 - **Prueba:** el error `connect error to [::1]:8080` que mostró `/estado` en Windows. Con `127.0.0.1`, las pruebas de integración A, B y C pasaron en Windows (Integrante 2).
+
+---
+
+## Integrante 1 · Haskell (C1)
+
+### 2026-11-29 · Parsers puros y problemas como datos
+
+- **Problema:** una línea mala no puede botar el programa ni desaparecer del informe.
+- **Alternativas:**
+  - lanzar excepciones y detener la carga (descartada: se pierde el resto del archivo);
+  - devolver `([Problema], [Evento])` desde cada parser.
+- **Decisión:** los parsers son funciones puras que devuelven eventos válidos y problemas. Leer archivos y enviar por HTTP queda en `Main`.
+- **Prueba:** `cabal exec ghci -- -isrc test/Spec.hs -e main` (109 pruebas), incluidos duplicados, corruptos y horas inválidas.
+
+### 2026-11-29 · Una sola hora UTC, con la hora original conservada
+
+- **Problema:** las seis fuentes usan formatos distintos: epoch, `01.30`, `01:47`, ISO sin zona y horas aproximadas.
+- **Alternativas:**
+  - guardar cada formato por separado (descartada: impide ordenar y comparar);
+  - normalizar todo a `UTCTime` y conservar `ts_original`.
+- **Decisión:** `HoraEvidencia` con `Exacta`, `Aproximada` (con margen) y `HoraDesconocida`. La hora original se guarda en `ts_original`.
+- **Prueba:** pruebas de `Hora` y `Parser.Temperatura`; `2254786200` se convierte en `2041-06-14T01:30:00Z`.
+
+### 2026-11-29 · Identidad resuelta por tabla, sin elegir alias ambiguos al azar
+
+- **Problema:** "doc" y "la doctora" pueden ser Vidal o Valcárcel; "jefe" es Okafor y "Luka" es Petrov.
+- **Alternativas:**
+  - elegir el primer candidato (descartada: afirma una identidad que la evidencia no permite);
+  - representar `Conocida`, `Ambigua [PersonaId]` y `Desconocida`.
+- **Decisión:** tabla de alias y tarjetas; los alias ambiguos se conservan como `Ambigua` y generan un problema `AliasAmbiguo`.
+- **Prueba:** pruebas de `Persona` para `jefe`, `Luka`, `doc`, `la doctora`, tarjeta IV-07 y LP-04 perdida.
+
+### 2026-11-29 · IDs deterministas por fuente y línea
+
+- **Problema:** si Haskell se vuelve a ejecutar, no debe duplicar evidencia ni romper las referencias de los problemas.
+- **Alternativas:**
+  - UUID aleatorio (descartada: un reintento crearía filas nuevas);
+  - id derivado de la fuente y la línea: `tarj-000005`, `pres-000008`, `ene-000002`.
+- **Decisión:** ids deterministas con seis dígitos. Java usa `ON CONFLICT (id) DO NOTHING`.
+- **Prueba:** las pruebas verifican ids concretos y el lote de `POST /evidencia`.
+
+### 2026-11-29 · UTF-8 explícito en Windows
+
+- **Problema:** `Data.Text.IO.readFile` usa la codificación local de Windows y rompía los acentos: `Valcárcel` dejaba de coincidir con `valcarcel`.
+- **Alternativas:**
+  - usar `Data.Text.IO.readFile` (descartada por el error observado);
+  - leer bytes y decodificar UTF-8 explícitamente.
+- **Decisión:** `Codificacion.decodificarUtf8` y `BS.readFile` en `Main`.
+- **Prueba:** prueba de decodificación de `Tomás` y lectura de los ocho archivos reales.
+
+### 2026-11-29 · Duplicados y corruptos: conservar, no borrar
+
+- **Problema:** `tarjetas.csv` tiene una fila repetida y una fila corrupta.
+- **Alternativas:**
+  - descartar la repetida y la corrupta (descartada: se pierde evidencia);
+  - conservar una como evento válido y registrar el duplicado como problema; guardar la corrupta como evento con estado `corrupto`.
+- **Decisión:** la repetida no genera otro evento, pero sí un problema `Duplicado` que cita el primero. La corrupta se guarda como `AccesoIlegible` con estado `corrupto`.
+- **Prueba:** `Parser.Tarjetas` con la fila duplicada, la fila corrupta y `LP-04` sospechosa.
+
+### 2026-11-29 · Normalizar el `\r` de los CSV
+
+- **Problema:** las líneas de los CSV de Windows conservaban el retorno de carro dentro de `crudo`.
+- **Alternativas:**
+  - dejarlo (descartada: ensucia el JSON y el contenido canónico);
+  - quitarlo al preparar cada línea.
+- **Decisión:** `CSV.limpiarLinea` elimina `\r` y BOM antes de parsear.
+- **Prueba:** prueba específica con una línea `\r\n`; el JSON generado no contiene `\r`.
+
+### 2026-11-29 · Contradicciones cruzadas con evidencia citada
+
+- **Problema:** las fuentes no coinciden en el corte, el restablecimiento y el estado de RAD.
+- **Alternativas:**
+  - elegir una fuente (descartada: oculta la contradicción);
+  - registrar un problema que cite todos los ids implicados.
+- **Decisión:** `Validacion` crea `Contradiccion` para corte (energía/radio/bitácora), restablecimiento (energía/radio) y RAD con baterías. También revisa accesos concedidos sin permiso.
+- **Prueba:** tres contradicciones sobre los datos reales y un acceso sintético sin permiso.
+
+### 2026-11-29 · Línea de tiempo: válidos ordenados y sin_datos aparte
+
+- **Problema:** mezclar eventos corruptos, notas sin hora y el apagón produciría una línea de tiempo engañosa.
+- **Alternativas:**
+  - ordenar todo por hora asumiendo una hora para las notas (descartada: inventa datos);
+  - excluir corruptos, dejar las notas sin hora al final y marcar el apagón como intervalo.
+- **Decisión:** `Timeline` ordena por UTC, agrupa por módulo/persona y usa `01:40–02:15` como ventana sin datos. Documenta que radio reporta el restablecimiento a las 02:23.
+- **Prueba:** 56 eventos en la línea de tiempo, 1 intervalo sin datos y el corrupto fuera de la línea.
+
+### 2026-11-29 · CLI: salida JSON y envío con reintentos
+
+- **Problema:** el flujo debía ejecutarse con un comando y no perder el lote si Java tarda.
+- **Alternativas:**
+  - imprimir solo por pantalla (descartada: no deja evidencia para el informe);
+  - escribir `salida/timeline.json` y `salida/problemas.json` y enviar con `--enviar`.
+- **Decisión:** `Integrador` une los parsers; `Main` escribe los JSON y hace `POST /evidencia` con 3 intentos y espera creciente.
+- **Prueba:** 57 eventos, 13 problemas y 56 eventos en la línea de tiempo; `salida/` generado y versionado.
+
+---
+
+## Integrante 1 · Julia (C6)
+
+### 2026-11-29 · Despacho múltiple para describir evidencia
+
+- **Problema:** el informe debía describir tarjetas, presencia, temperatura, energía, radio, bitácora y anomalías sin una cadena de `if/switch`.
+- **Alternativas:**
+  - una función con un `switch` por tipo (descartada: crece con cada tipo nuevo);
+  - `abstract type Evidencia` y un método `describir` por subtipo.
+- **Decisión:** `Informe.jl` define los subtipos y métodos `describir`/`citar`. Agregar un tipo nuevo no toca los demás.
+- **Prueba:** `test_informe.jl` comprueba cada tipo, su descripción y su cita.
+
+### 2026-11-29 · Informe desde Java, con respaldo local
+
+- **Problema:** el informe debía leer la API, pero `/problemas` y `/consultas` todavía no existían.
+- **Alternativas:**
+  - bloquear C6 hasta tener todos los endpoints (descartada: atrasa todo);
+  - leer Java y usar `salida/timeline.json` y `salida/problemas.json` como respaldo.
+- **Decisión:** `cargar_desde_java` y `cargar_desde_archivos`. La sección de consultas queda vacía hasta que Java exponga `GET /consultas`.
+- **Prueba:** informe generado con 56 eventos y 13 problemas; 168 pruebas Julia en total.
+
+### 2026-11-29 · HTML con las cinco secciones y regenerable
+
+- **Problema:** el informe debe mostrar resumen, línea de tiempo, problemas, preguntas e integridad.
+- **Alternativas:**
+  - generar un PDF desde Julia (descartada: dependencia extra);
+  - HTML simple que se pueda imprimir o abrir en el navegador.
+- **Decisión:** `generar_html` produce `informe/informe.html`; `generar_informe.jl` lo regenera desde Java o desde la salida local.
+- **Prueba:** el HTML contiene las cinco secciones, el intervalo sin datos, los ids y el hash de integridad; generarlo dos veces da el mismo contenido.
+
+### 2026-11-29 · Separar `Informe.jl` del script de consola
+
+- **Problema:** en Windows `Informe.jl` e `informe.jl` son el mismo archivo, y el script se sobrescribía con el módulo.
+- **Alternativas:**
+  - mantener el mismo nombre (descartada: el script se llamaba a sí mismo);
+  - llamar al script `generar_informe.jl`.
+- **Decisión:** módulo `julia/src/Informe.jl` y comando `julia/src/generar_informe.jl`.
+- **Prueba:** `julia --compiled-modules=no --project=julia julia/src/generar_informe.jl --offline` genera el HTML sin recursión.
