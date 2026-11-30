@@ -21,8 +21,11 @@ Ya están implementados y probados:
 - `Parser.Presencia`: lee `presencia.csv` con separador `;`, normaliza
   `01.30` a UTC y `LAB_B` a `LAB-B`, conserva `SIN_ENERGIA` y separa la
   línea fusionada en dos eventos documentados.
+- `Parser.Temperatura`: lee `temperatura.csv`, convierte el epoch a UTC y
+  separa las lecturas `T-ALM` y `T-EXT`; las filas inválidas se conservan
+  como eventos corruptos.
 
-Los parsers de las otras cuatro fuentes de evidencia, la validación de
+Los parsers de las otras tres fuentes de evidencia, la validación de
 contradicciones, la línea de tiempo y la CLI llegan en las siguientes ramas.
 
 ## Comandos
