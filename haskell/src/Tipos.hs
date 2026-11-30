@@ -60,6 +60,7 @@ data TipoEvento
   = AccesoTarjeta Tarjeta Puerta Modulo Modulo ResultadoAcceso
   | AccesoIlegible Text
   | ConteoPersonas Modulo Int
+  | PresenciaIlegible Text
   | PresenciaSinEnergia
   | LecturaTemperatura Sensor Double
   | CorteEnergia [Modulo] (Maybe Text)

@@ -21,6 +21,7 @@ library
                       Codificacion
                       CSV
                       Parser.Tarjetas
+                      Parser.Presencia
 
 executable halley-integrador
     import:           comun

@@ -83,6 +83,7 @@ tipoEventoTexto :: TipoEvento -> Text
 tipoEventoTexto (AccesoTarjeta _ _ _ _ _) = "acceso_tarjeta"
 tipoEventoTexto (AccesoIlegible _)        = "acceso_tarjeta"
 tipoEventoTexto (ConteoPersonas _ _)      = "conteo_personas"
+tipoEventoTexto (PresenciaIlegible _)     = "conteo_personas"
 tipoEventoTexto PresenciaSinEnergia       = "presencia_sin_energia"
 tipoEventoTexto (LecturaTemperatura _ _)  = "lectura_temperatura"
 tipoEventoTexto (CorteEnergia _ _)        = "corte_energia"
@@ -106,6 +107,11 @@ datosEvento (AccesoIlegible crudo) =
     ]
 datosEvento (ConteoPersonas _ personas) =
   object ["personas" .= personas]
+datosEvento (PresenciaIlegible crudo) =
+  object
+    [ "motivo" .= ("registro de presencia ilegible" :: Text)
+    , "texto"  .= crudo
+    ]
 datosEvento PresenciaSinEnergia =
   object
     [ "motivo"          .= ("SIN_ENERGIA" :: Text)

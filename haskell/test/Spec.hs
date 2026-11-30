@@ -20,6 +20,7 @@ import Referencia
 import Json
 import Codificacion
 import Parser.Tarjetas
+import Parser.Presencia
 
 -- | Hora del 14/06/2041 en UTC, para escribir los resultados esperados.
 del14 :: Integer -> Integer -> Integer -> UTCTime
@@ -65,6 +66,26 @@ tarjetasCSV = T.unlines
   , "2041-06-14T02:30:12,AK-05,P2,DOR,LAB-A,OK"
   , "2041-06-14T02:40:05,DV-02,P4,LAB-B,GEN,DENEGADO"
   , "2041-06-14T02:41:20,DV-02,P3,LAB-B,LAB-A,OK"
+  ]
+
+presenciaCSV :: Text
+presenciaCSV = T.unlines
+  [ "hora;modulo;personas"
+  , "01.30;COM;1"
+  , "01.30;DOR;2"
+  , "01.30;LAB-A;0"
+  , "01.30;LAB_B;0"
+  , "01.30;GEN;2"
+  , "01.30;RAD;1"
+  , "01.30;ALM;0"
+  , "01.40;*;SIN_ENERGIA"
+  , "02.20;COM;1"
+  , "02.20;DOR;1"
+  , "02.20;LAB-A;1"
+  , "02.20;LAB-B;0"
+  , "02.20;GEN;0"
+  , "02.20;RAD;2"
+  , "02.20;ALM;0"
   ]
 
 eventoEjemplo :: Evento
@@ -297,6 +318,41 @@ main = hspec $ do
           let (ps, es) = parseTarjetas tabla contenido
           length es `shouldBe` 12
           length ps `shouldBe` 3
+
+  describe "Parser.Presencia" $ do
+    let (problemas, eventos) = parsePresencia presenciaCSV
+
+    it "lee 15 eventos y registra separador y LAB_B" $ do
+      length eventos `shouldBe` 15
+      map pTipo problemas `shouldMatchList`
+        [SeparadorDistinto, ModuloNombreAlterno]
+
+    it "normaliza 01.30 a UTC" $
+      fmap evHora (eventoPorId "pres-000002" eventos) `shouldBe`
+        Just (Exacta (del14 1 30 0))
+
+    it "lee el conteo de COM" $
+      fmap evTipo (eventoPorId "pres-000002" eventos) `shouldBe`
+        Just (ConteoPersonas COM 1)
+
+    it "conserva la fila SIN_ENERGIA como evento" $ do
+      let encontrado = eventoPorId "pres-000009" eventos
+      fmap evTipo encontrado `shouldBe` Just PresenciaSinEnergia
+      fmap evHora encontrado `shouldBe` Just (Exacta (del14 1 40 0))
+
+    it "lee el bloque de 02.20" $
+      fmap evTipo (eventoPorId "pres-000010" eventos) `shouldBe`
+        Just (ConteoPersonas COM 1)
+
+    it "procesa el presencia.csv real" $ do
+      bytes <- BS.readFile "../data/entrada/presencia.csv"
+      case decodificarUtf8 bytes of
+        Left errorDecodificacion ->
+          expectationFailure (T.unpack errorDecodificacion)
+        Right contenido -> do
+          let (ps, es) = parsePresencia contenido
+          length es `shouldBe` 15
+          length ps `shouldBe` 2
 
   describe "Json" $ do
     it "serializa un evento con los campos que lee Java" $ do
