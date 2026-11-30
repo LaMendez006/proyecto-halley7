@@ -25,6 +25,7 @@ library
                       Parser.Temperatura
                       Parser.Energia
                       Parser.Radio
+                      Parser.Bitacora
 
 executable halley-integrador
     import:           comun
