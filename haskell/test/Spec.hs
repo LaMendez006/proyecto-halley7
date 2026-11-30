@@ -679,6 +679,20 @@ main = hspec $ do
       fmap evHora (eventoPorId "bit-000008" eventos) `shouldBe`
         Just (Exacta (del14 3 0 0))
 
+    it "registra una fecha inválida" $ do
+      let (ps, es) = parseBitacora "32/06 - Día 1. Nota"
+      map pTipo ps `shouldContain` [Corrupto]
+      fmap evEstado (eventoPorId "bit-000001" es) `shouldBe`
+        Just EstadoCorrupto
+
+    it "registra una hora inválida" $ do
+      let (ps, es) = parseBitacora "14/06 - Día 6, 99:99. Nota"
+      map pTipo ps `shouldContain` [HoraFormatoRaro]
+      fmap evHora (eventoPorId "bit-000001" es) `shouldBe`
+        Just HoraDesconocida
+      fmap evEstado (eventoPorId "bit-000001" es) `shouldBe`
+        Just EstadoCorrupto
+
     it "procesa la bitacora.txt real" $ do
       bytes <- BS.readFile "../data/entrada/bitacora.txt"
       case decodificarUtf8 bytes of
