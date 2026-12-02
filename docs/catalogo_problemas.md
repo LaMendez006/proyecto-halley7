@@ -45,7 +45,7 @@ Estos datos son válidos, pero requieren una decisión de interpretación:
 | `presencia.csv` | Horas `01.30` y `02.20` | Se normalizan a UTC; el formato se documenta en el problema de separador. |
 | `temperatura.csv` | Epoch `2254786200`, etc. | Se convierten a UTC; no se guarda el epoch como si fuera una hora ISO. |
 | `radio.txt` | Mensaje de 00:52 partido en dos líneas | Se une al mensaje anterior; la línea 3 no genera un evento aparte. |
-| `bitacora.txt` | Entradas sin hora del 12/06 y 13/06 | Quedan con `HoraDesconocida`; la fecha se conserva en `ts_original`. |
+| `bitacora.txt` | Entradas sin hora del 12/06 y 13/06 | Se guardan al mediodía de su fecha, con `ts_precision = "aproximada"` y margen de 12 horas; el texto original se conserva en `ts_original` (ver la tabla de correcciones de integración más abajo). |
 | `estacion.csv` | P8 con palanca de emergencia | Se modela en Prolog como `palanca_sin_registro(p8)`; no es un problema de la fuente. |
 
 ## Correcciones después de la integración

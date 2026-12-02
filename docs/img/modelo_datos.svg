@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 600" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12">
+  <defs><style>
+    .ref{fill:#f7fafc;stroke:#52667a;stroke-width:1.2}
+    .an{fill:#fff4e0;stroke:#a35f00;stroke-width:1.5}
+    .ca{fill:#eaf4ec;stroke:#2f6b4f;stroke-width:1.5}
+    .h{font-weight:600;font-size:13px;fill:#102a43}
+    .c{fill:#102a43}
+    .k{fill:#52667a}
+    .r{stroke:#52667a;stroke-width:1.1;fill:none}
+  </style></defs>
+  <text x="490" y="24" text-anchor="middle" font-size="16" font-weight="600" fill="#102a43">Modelo de datos · referencia (gris), solo-anexo (naranja) y cadena de hashes (verde)</text>
+
+  <!-- referencia -->
+  <rect class="ref" x="20" y="50" width="170" height="92" rx="6"/><text class="h" x="30" y="70">personas</text>
+  <text class="c" x="30" y="90">id (okafor, …) PK</text><text class="k" x="30" y="108">nombre, cargo</text>
+  <rect class="ref" x="20" y="160" width="170" height="92" rx="6"/><text class="h" x="30" y="180">tarjetas</text>
+  <text class="c" x="30" y="200">codigo PK</text><text class="k" x="30" y="218">persona_id → personas</text>
+  <rect class="ref" x="20" y="270" width="170" height="74" rx="6"/><text class="h" x="30" y="290">accesos</text>
+  <text class="k" x="30" y="310">tarjeta_codigo → tarjetas</text><text class="k" x="30" y="328">puerta_id → puertas</text>
+  <rect class="ref" x="20" y="362" width="170" height="74" rx="6"/><text class="h" x="30" y="382">alias</text>
+  <text class="k" x="30" y="402">texto, persona_id, motivo</text><text class="k" x="30" y="420">(una fila por candidato)</text>
+  <rect class="ref" x="20" y="454" width="170" height="74" rx="6"/><text class="h" x="30" y="474">modulos · puertas · fuentes</text>
+  <text class="k" x="30" y="494">puertas: modulo_1, modulo_2,</text><text class="k" x="30" y="512">lector_tarjeta</text>
+
+  <!-- evidencia -->
+  <rect class="an" x="270" y="60" width="230" height="206" rx="6"/><text class="h" x="280" y="80">evidencia</text>
+  <text class="c" x="280" y="100">seq PK · id UNIQUE</text>
+  <text class="k" x="280" y="118">fuente_id → fuentes</text>
+  <text class="k" x="280" y="136">origen (archivo/vivo/derivada)</text>
+  <text class="k" x="280" y="154">tipo, estado</text>
+  <text class="k" x="280" y="172">persona_id, persona_texto</text>
+  <text class="k" x="280" y="190">tarjeta_codigo, modulo_id, puerta_id</text>
+  <text class="k" x="280" y="208">ts_utc, ts_precision, ts_margen_min</text>
+  <text class="k" x="280" y="226">ts_original, datos JSONB</text>
+  <text class="k" x="280" y="244">crudo (texto original)</text>
+
+  <rect class="an" x="270" y="300" width="230" height="110" rx="6"/><text class="h" x="280" y="320">problemas</text>
+  <text class="c" x="280" y="340">seq PK · id UNIQUE</text>
+  <text class="k" x="280" y="358">fuente_id, linea, tipo</text>
+  <text class="k" x="280" y="376">descripcion, crudo, severidad</text>
+  <rect class="an" x="270" y="430" width="230" height="56" rx="6"/><text class="h" x="280" y="450">problema_evidencia</text>
+  <text class="k" x="280" y="470">problema_id, evidencia_id</text>
+
+  <rect class="an" x="560" y="60" width="200" height="110" rx="6"/><text class="h" x="570" y="80">correcciones</text>
+  <text class="c" x="570" y="100">seq PK · id UNIQUE</text>
+  <text class="k" x="570" y="118">evidencia_id → evidencia</text>
+  <text class="k" x="570" y="136">version, campo, valor_nuevo</text>
+  <text class="k" x="570" y="154">motivo, autor</text>
+
+  <rect class="an" x="560" y="200" width="200" height="110" rx="6"/><text class="h" x="570" y="220">consultas</text>
+  <text class="c" x="570" y="240">seq PK · id UNIQUE</text>
+  <text class="k" x="570" y="258">investigador_id, pregunta JSONB</text>
+  <text class="k" x="570" y="276">snapshot_version, vista</text>
+  <text class="k" x="570" y="294">creado_en</text>
+
+  <rect class="an" x="560" y="330" width="200" height="110" rx="6"/><text class="h" x="570" y="350">respuestas</text>
+  <text class="c" x="570" y="370">seq PK · id UNIQUE</text>
+  <text class="k" x="570" y="388">consulta_id → consultas (1:1)</text>
+  <text class="k" x="570" y="406">resultado, razon</text>
+  <text class="k" x="570" y="424">contenido JSONB (Prolog)</text>
+  <rect class="an" x="560" y="460" width="200" height="56" rx="6"/><text class="h" x="570" y="480">respuesta_evidencia</text>
+  <text class="k" x="570" y="500">respuesta_id, evidencia_id</text>
+
+  <rect class="ca" x="810" y="150" width="150" height="150" rx="6"/><text class="h" x="820" y="170">cadena</text>
+  <text class="c" x="820" y="190">seq PK (global)</text>
+  <text class="k" x="820" y="208">tabla, registro_id</text>
+  <text class="k" x="820" y="226">hash_anterior</text>
+  <text class="k" x="820" y="244">hash = SHA-256(</text>
+  <text class="k" x="820" y="262">  anterior ‖ canónico)</text>
+  <text class="k" x="820" y="282">un eslabón por registro</text>
+
+  <rect class="ref" x="810" y="340" width="150" height="110" rx="6"/><text class="h" x="820" y="360">vista y función</text>
+  <text class="k" x="820" y="380">evidencia_corregida</text>
+  <text class="k" x="820" y="398">evidencia_snapshot(</text>
+  <text class="k" x="820" y="416">  version, vista)</text>
+  <text class="k" x="820" y="434">alias_resuelto</text>
+
+  <!-- relaciones -->
+  <path class="r" d="M190,96 L268,170"/><path class="r" d="M190,206 L268,190"/>
+  <path class="r" d="M500,160 L558,115"/>
+  <path class="r" d="M385,266 L385,298"/><path class="r" d="M385,410 L385,428"/>
+  <path class="r" d="M500,200 C530,200 530,470 558,488"/>
+  <path class="r" d="M660,310 L660,328"/><path class="r" d="M660,440 L660,458"/>
+  <path class="r" d="M760,115 L808,190"/><path class="r" d="M760,255 L808,225"/><path class="r" d="M760,385 L808,260"/>
+  <path class="r" d="M500,110 C700,40 780,120 808,170"/>
+  <text x="20" y="575" fill="#52667a">Solo-anexo: triggers BEFORE UPDATE/DELETE/TRUNCATE lanzan error y el rol de la aplicación solo tiene INSERT y SELECT. Todo registro solo-anexo tiene su eslabón en cadena.</text>
+</svg>

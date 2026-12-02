@@ -11,6 +11,8 @@
     GET  /evidencia?vista=...   línea de tiempo
     GET  /problemas             problemas de las fuentes
     POST /consultas             preguntas a Prolog (a través de Java)
+    GET  /consultas             consultas guardadas; /consultas/{id}/reconstruir
+    GET  /alertas               alertas en vivo (SSE)
     POST /correcciones          correcciones de las agencias
     GET  /integridad            verificación de la cadena de hashes
 -->
@@ -97,6 +99,8 @@
 
   .alerta { border-left: 3px solid var(--posible); background: #fff4e0; padding: 8px 10px; margin-top: 10px; border-radius: 0 4px 4px 0; }
   .alerta p { margin: 4px 0; }
+  .reconstruccion { margin-top: 6px; font-size: 13px; }
+  button.chico { margin: 0; padding: 3px 10px; font-size: 13px; }
 
   @media (max-width: 900px) {
     main { grid-template-columns: 1fr; padding: 16px; }
@@ -134,6 +138,13 @@
     <section aria-labelledby="t-problemas">
       <h2 id="t-problemas">Problemas de las fuentes</h2>
       <div id="problemas"><p class="vacio">Cargando…</p></div>
+    </section>
+
+    <section aria-labelledby="t-historial">
+      <h2 id="t-historial">Consultas guardadas</h2>
+      <p class="pie" style="margin-top:0">Cada respuesta quedó guardada con su snapshot. "Reconstruir" la vuelve a pedir a Prolog
+         sobre ese mismo snapshot y la compara con la de entonces.</p>
+      <div id="historial"><p class="vacio">Cargando…</p></div>
     </section>
   </div>
 
@@ -385,7 +396,10 @@ async function preguntar(ev) {
         <span class="resultado ${esc(r.resultado)}">${esc(r.resultado.replaceAll("_", " "))}</span>
         <p>${esc(r.razon)}</p>${botonesIds(r.evidencia)}${detalle}
         <p class="pie">Consulta ${esc(d.consulta_id)}, snapshot ${d.snapshot_version}, vista ${esc(d.vista)}.
-           Queda guardada y se puede reconstruir.</p></div>`;
+           Queda guardada y se puede reconstruir.</p>
+        <button type="button" class="secundario chico" data-reconstruir="${esc(d.consulta_id)}">Reconstruir esta respuesta</button>
+        <div class="reconstruccion"></div></div>`;
+    cargarHistorial();
     resaltar(r.evidencia || [], true);
   } catch (err) {
     $("respuesta").innerHTML = `<p class="aviso">La consulta no se respondió: ${esc(err.message)}.
@@ -481,7 +495,51 @@ function mostrarAlerta(a) {
     <p class="pie">Consulta ${esc(a.consulta_nueva)}, snapshot ${a.snapshot_version}.</p>`;
   caja.prepend(div);
   cargarLinea();
+  cargarHistorial();
 }
+
+/* ------------------------------------------------------------------ */
+/* Consultas guardadas y reconstrucción (criterio 10)                  */
+/* ------------------------------------------------------------------ */
+
+async function cargarHistorial() {
+  try {
+    const d = await api("/consultas");
+    if (!d.cantidad) { $("historial").innerHTML = '<p class="vacio">Todavía no hay consultas.</p>'; return; }
+    const ultimas = d.consultas.slice(-15).reverse();
+    $("historial").innerHTML = `<p class="pie">${d.cantidad} consultas; se muestran las 15 más recientes.</p>
+      <table><thead><tr><th>Consulta</th><th>Pregunta</th><th>Resultado</th><th></th></tr></thead><tbody>` +
+      ultimas.map((c) => `<tr>
+        <td>${esc(c.id)}<br><span class="meta">${esc(c.investigador)}, snapshot ${c.snapshot_version}</span></td>
+        <td>${esc(describirPregunta(c.pregunta))}</td>
+        <td><span class="resultado ${esc(c.respuesta.resultado)}">${esc(c.respuesta.resultado.replaceAll("_", " "))}</span></td>
+        <td><button type="button" class="secundario chico" data-reconstruir="${esc(c.id)}">Reconstruir</button>
+            <div class="reconstruccion"></div></td></tr>`).join("") + "</tbody></table>";
+  } catch (err) {
+    $("historial").innerHTML = `<p class="aviso">No se pudieron leer las consultas: ${esc(err.message)}</p>`;
+  }
+}
+
+async function reconstruir(boton) {
+  const salida = boton.nextElementSibling;
+  boton.disabled = true;
+  salida.textContent = "Reconstruyendo…";
+  try {
+    const d = await api(`/consultas/${encodeURIComponent(boton.dataset.reconstruir)}/reconstruir`);
+    salida.innerHTML = d.identica
+      ? `<span class="bien">Idéntica</span>: sobre el snapshot ${d.snapshot_version} Prolog vuelve a responder exactamente lo mismo.`
+      : `<span class="aviso" style="display:inline-block">Distinta</span>: entonces «${esc(d.guardada.resultado)}», hoy «${esc(d.reconstruida.resultado)}».`;
+  } catch (err) {
+    salida.innerHTML = `<span class="aviso" style="display:inline-block">No se pudo reconstruir: ${esc(err.message)}</span>`;
+  } finally {
+    boton.disabled = false;
+  }
+}
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-reconstruir]");
+  if (b) reconstruir(b);
+});
 
 /* ------------------------------------------------------------------ */
 $("tipo").addEventListener("change", mostrarCampos);
@@ -489,10 +547,11 @@ $("form-pregunta").addEventListener("submit", preguntar);
 $("form-correccion").addEventListener("submit", corregir);
 $("btn-integridad").addEventListener("click", verificar);
 $("vista").addEventListener("change", cargarLinea);
-$("recargar").addEventListener("click", () => { cargarLinea(); cargarProblemas(); });
+$("recargar").addEventListener("click", () => { cargarLinea(); cargarProblemas(); cargarHistorial(); });
 mostrarCampos();
 cargarLinea();
 cargarProblemas();
+cargarHistorial();
 conectarAlertas();
 $("investigador").addEventListener("change", conectarAlertas);
 </script>

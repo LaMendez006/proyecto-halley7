@@ -344,3 +344,149 @@ Formato de cada entrada: **fecha · autor · problema · alternativas considerad
   - llamar al script `generar_informe.jl`.
 - **Decisión:** módulo `julia/src/Informe.jl` y comando `julia/src/generar_informe.jl`.
 - **Prueba:** `julia --compiled-modules=no --project=julia julia/src/generar_informe.jl --offline` genera el HTML sin recursión.
+
+---
+
+## Integrante 2 · Java y PostgreSQL (C4, C5)
+
+Las fechas son las de los commits correspondientes en Git (`git log --author="Sebastian Villaneda"`).
+
+### 2026-11-22 · PostgreSQL 18 nativo, no 16
+
+- **Problema:** el plan pedía PostgreSQL 16, pero el equipo que hospeda la base ya tenía instalado el 18.
+- **Alternativas:** instalar el 16 en paralelo (descartada: dos servidores en el mismo puerto y más pasos en Windows); usar el 18.
+- **Decisión:** PostgreSQL 18. El esquema usa solo funciones disponibles desde la 14 (`GENERATED ALWAYS AS IDENTITY`, triggers por sentencia, `U&''` para tildes).
+- **Prueba:** `scripts/setup_db.sh` corre dos veces seguidas sin errores en la 18 y en la 16 (máquina de pruebas Linux).
+
+### 2026-11-22 · Huellas SHA-256 de los ocho archivos originales
+
+- **Problema:** Git demuestra qué se subió, pero no impide editar un archivo de `data/entrada` antes de un commit.
+- **Alternativas:** confiar solo en Git (descartada); guardar las huellas de los archivos tal como se recibieron.
+- **Decisión:** `data/entrada.sha256` con las huellas de los 8 archivos, con saltos de línea LF fijados en `.gitattributes` para que `sha256sum -c` funcione en Windows.
+- **Prueba:** `sha256sum -c data/entrada.sha256` da `OK` en los 8 archivos.
+
+### 2026-11-22 · Tablas de referencia separadas de las tablas solo-anexo
+
+- **Problema:** el modelo debe reflejar personas, módulos, fuentes, evidencia, consultas y respuestas con relaciones correctas (criterio 8), sin permitir que la evidencia cambie.
+- **Alternativas:** una sola tabla `evidencia` con todo en JSON (descartada: sin llaves foráneas, campos críticos sueltos); tablas normalizadas.
+- **Decisión:** referencia (`personas`, `tarjetas`, `accesos`, `modulos`, `puertas`, `fuentes`, `alias`) cargada desde `personal.csv` y `estacion.csv` con `\copy`; solo-anexo (`evidencia`, `problemas`, `problema_evidencia`, `correcciones`, `consultas`, `respuestas`, `respuesta_evidencia`, `cadena`). Un alias ambiguo es **una fila por candidato** (`doc` → vidal y valcarcel), no un `NULL`. Problemas y respuestas se unen a la evidencia por tablas de relación, no por un arreglo `INT[]`, para tener llave foránea.
+- **Prueba:** después de `setup_db.sh`: personas 6, tarjetas 6, accesos 20, módulos 8, puertas 8, alias 14.
+
+### 2026-11-22 · Dos barreras contra la modificación: triggers y permisos
+
+- **Problema:** la evidencia original nunca debe cambiar (C5, criterio 9).
+- **Alternativas:** solo permisos (descartada: el dueño de las tablas igual podría modificar); solo triggers (descartada: un rol con permisos podría desactivarlos); las dos.
+- **Decisión:** triggers `BEFORE UPDATE/DELETE` por fila y `BEFORE TRUNCATE` por sentencia que lanzan "La tabla X es solo-anexo"; además, el rol `halley` de la aplicación solo tiene `INSERT` y `SELECT`, y el dueño de las tablas es el administrador.
+- **Prueba:** `AlmacenPostgresTest.elRolDeLaAppNoPuedeModificarEvidencia` (SQLSTATE 42501) y la prueba manual con `UPDATE` y `DELETE` desde `psql`.
+
+### 2026-11-22 · Tildes en Windows
+
+- **Problema:** en Windows, `psql` leía los scripts como WIN1252 y guardaba "ValcÃ¡rcel".
+- **Alternativas:** guardar los `.sql` en otra codificación (descartada: depende del equipo); forzar UTF-8.
+- **Decisión:** `PGCLIENTENCODING=UTF8` en `setup_db.sh` y literales con escapes Unicode (`U&'Valc\00E1rcel'`) en las semillas.
+- **Prueba:** `SELECT nombre FROM personas WHERE id='valcarcel'` devuelve "Irene Valcárcel" en Windows y en Linux.
+
+### 2026-11-28 · Una sola cadena global de hashes
+
+- **Problema:** demostrar que nada se alteró, en todas las tablas solo-anexo.
+- **Alternativas:** una cadena por tabla (descartada: un atacante podría reordenar registros entre tablas sin romper ninguna); hash por fila sin encadenar (descartada: no detecta borrados).
+- **Decisión:** tabla `cadena(seq, tabla, registro_id, hash_anterior, hash)`, con `hash = SHA-256(hash_anterior || contenido_canonico)` y un génesis fijo. El contenido canónico es JSON con llaves ordenadas (`docs/formato_hash.md`) y se relee desde la base (`LectorCanonico`), no desde lo que llegó por HTTP.
+- **Prueba:** `CustodiaTest` (hash determinista, orden de llaves) y `AlmacenPostgresTest.guardaEventoYProblemaEncadenados` (el hash guardado coincide con el recalculado).
+
+### 2026-11-28 · Candado asesor para encadenar, no `FOR UPDATE`
+
+- **Problema:** dos inserciones simultáneas (Haskell y Julia) podían leer el mismo último hash y romper la cadena.
+- **Alternativas:** `SELECT ... FOR UPDATE` sobre la última fila (descartada: requiere permiso `UPDATE`, que el rol de la aplicación no tiene a propósito); serializar en Java con `synchronized` (descartada: no protege contra otro proceso); `pg_advisory_xact_lock`.
+- **Decisión:** candado asesor de transacción tomado antes de leer el último eslabón.
+- **Prueba:** la prueba B de integración (Julia enviando con Java reiniciado) y 50 consultas simultáneas mientras entra evidencia: la cadena sigue íntegra.
+
+### 2026-11-28 · Base de pruebas separada
+
+- **Problema:** las pruebas JUnit contra PostgreSQL escriben, y la base no admite `DELETE`.
+- **Alternativas:** limpiar con el administrador después de cada prueba (descartada: contradice el modelo solo-anexo); base aparte.
+- **Decisión:** `halley7_test`, configurada en `config/halley-test.env`; las pruebas de base solo corren con `HALLEY_TEST_DB=1` y usan ids con sufijo aleatorio.
+- **Prueba:** `HALLEY_TEST_DB=1 mvn package` corre las pruebas de base; sin la variable se omiten.
+
+### 2026-11-28 · Servidor con `com.sun.net.httpserver` y pool fijo de hilos
+
+- **Problema:** atender a varios investigadores a la vez (C4) sin bibliotecas que resuelvan la capacidad por sí solas.
+- **Alternativas:** Javalin o Spring (descartadas: dependencias grandes para pocas rutas); un hilo por petición (descartada: sin límite); pool fijo.
+- **Decisión:** el servidor del JDK con `Executors.newFixedThreadPool` (16 hilos por defecto, `HALLEY_JAVA_HILOS`).
+- **Prueba:** `ServidorHttpTest` levanta el servidor real en un puerto libre; 50 consultas simultáneas responden todas.
+
+### 2026-11-29 · Snapshot inmutable y versionado
+
+- **Problema:** dos investigadores que preguntan lo mismo a la vez deben recibir lo mismo, aunque esté llegando evidencia (C4).
+- **Alternativas:** `AtomicReference<Snapshot>` en memoria (descartada: duplica la base en memoria y se pierde al reiniciar); leer la evidencia sin aislamiento (descartada: una consulta podría ver la mitad de un lote); snapshot leído de la base en una transacción `REPEATABLE READ` de solo lectura.
+- **Decisión:** `Snapshot` es un `record` inmutable (versión, vista, cantidad y eventos como texto JSON). La versión es el último `seq` de la cadena; la función SQL `evidencia_snapshot(version, vista)` devuelve la evidencia hasta ese eslabón, así un snapshot pasado nunca cambia.
+- **Prueba:** `AlmacenPostgresTest.unSnapshotPasadoNoCambiaAunqueLleguenDatosNuevos`.
+
+### 2026-11-29 · Correcciones aplicadas al leer, nunca sobre la fila
+
+- **Problema:** una agencia puede corregir un dato y el sistema debe responder con la evidencia original o la corregida.
+- **Alternativas:** actualizar la fila (descartada: rompe C5 y los triggers lo impiden); copiar la fila corregida (descartada: duplica evidencia); guardar solo el campo corregido como versión.
+- **Decisión:** `correcciones(evidencia_id, version, campo, valor_nuevo, motivo, autor)` con su eslabón; la vista `evidencia_corregida` aplica la última versión de cada campo. La versión se calcula con el candado tomado. Como `valor_nuevo` es texto, Java comprueba que la persona, tarjeta o módulo existan.
+- **Prueba:** `CorreccionesPostgresTest`: la original sigue igual, la corregida cambia, el snapshot de antes no cambia y la cadena sigue íntegra.
+
+### 2026-11-29 · Cliente de Prolog: reintentos solo cuando sirve reintentar
+
+- **Problema:** Prolog puede estar arrancando o caído; Java nunca debe inventar una respuesta (criterio 12).
+- **Alternativas:** reintentar siempre (descartada: un 400 o 500 se repetiría igual); no reintentar (descartada: falla en el arranque).
+- **Decisión:** reintenta con espera creciente si Prolog no contesta o responde 503; no reintenta 400 ni 500; rechaza respuestas con evidencia de ejemplo, de otro snapshot o con un resultado inválido. Si falla, `POST /consultas` responde 503 o 502 y no guarda nada.
+- **Prueba:** `ClientePrologTest` (8 pruebas con un Prolog falso) y la prueba de robustez "Prolog caído".
+
+### 2026-11-29 · Verificador de la cadena y su límite
+
+- **Problema:** demostrar que nadie alteró la evidencia, incluso un superusuario.
+- **Alternativas:** confiar en los triggers (descartada: un superusuario puede desactivarlos); recalcular la cadena.
+- **Decisión:** `VerificadorCadena` recorre la cadena en `REPEATABLE READ`, recalcula cada hash y busca filas sin eslabón; devuelve el primer registro alterado con su `seq`. Límite conocido: si alguien borra los **últimos** eslabones junto con sus filas, la cadena restante cuadra; por eso se anota `ultimo_hash_valido` fuera del sistema (informe y bitácora).
+- **Prueba:** `VerificadorCadenaTest.detectaUnaManipulacionEnElEslabonExacto` y `scripts/demo_manipulacion.sh`.
+
+### 2026-11-29 · Alertas por SSE con un vigilante
+
+- **Problema:** avisar solo al investigador cuya pregunta cambia cuando llega evidencia (C4, criterio 2).
+- **Alternativas:** WebSocket (descartada: el servidor del JDK no lo trae y el canal es de una sola vía); que la página pregunte cada pocos segundos (descartada: gasta consultas a Prolog sin necesidad); SSE.
+- **Decisión:** `GET /alertas?investigador=...` con Server-Sent Events. El `Vigilante` recuerda las últimas 10 preguntas de cada investigador, corre en su propio hilo, junta ráfagas de lecturas en una revisión, repregunta solo si el investigador tiene la página abierta y avisa solo si cambió el resultado o la evidencia citada; la consulta nueva queda guardada.
+- **Prueba:** `VigilanteTest` (6 pruebas, incluida "50 lecturas en ráfaga, como máximo 3 revisiones") y `AlertasHttpTest` (a ana le llega, a luis no).
+
+### 2026-11-29 · Página web sin frameworks, servida por Java
+
+- **Problema:** mostrar en pantalla la línea de tiempo, los problemas, las preguntas y las alertas (fase 7).
+- **Alternativas:** una aplicación en React o Angular (descartada: otra herramienta que instalar y explicar); HTML, CSS y JavaScript plano dentro del jar.
+- **Decisión:** `java/src/main/resources/web/index.html`, servida en `GET /`; todo el texto de la evidencia se escapa antes de mostrarse.
+- **Prueba:** `PaginaYProblemasTest` y la prueba en el navegador sin errores de JavaScript.
+
+### 2026-11-29 · Haskell se compila fuera del repositorio
+
+- **Problema:** con el repositorio dentro de OneDrive, `cabal` fallaba con "permission denied" al borrar `dist-newstyle/tmp`.
+- **Alternativas:** pausar OneDrive en cada ejecución (descartada: depende de recordarlo); mover el repositorio (recomendado, pero no siempre posible); `--builddir` fuera del repo.
+- **Decisión:** `run.sh` usa `cabal run --builddir="$HOME/.halley-dist"`.
+- **Prueba:** `run.sh` completo en el equipo del Integrante 2: los 8 archivos entran.
+
+### 2026-12-01 · La versión del snapshot cuenta solo la evidencia
+
+- **Problema:** al correr 50 consultas simultáneas, casi cada una recibía una versión distinta, porque los eslabones de las propias consultas y respuestas subían el último `seq`. Dos investigadores que preguntaban a la vez no recibían la misma versión (C4).
+- **Alternativas:** dejar la versión como estaba (descartada: no cumple C4); una secuencia aparte para la evidencia (descartada: duplica la cadena); tomar el último `seq` de `evidencia`, `problemas` y `correcciones`.
+- **Decisión:** la última opción. Los eslabones de consultas no cambian lo que ve Prolog, así que no cambian la versión.
+- **Prueba:** `scripts/prueba_concurrencia.sh 50 --con-evidencia`: 48 respuestas idénticas con la misma versión y 2 con la versión siguiente (llegó una lectura a mitad de la ráfaga); `ReconstruccionPostgresTest` sigue pasando.
+
+### 2026-12-01 · Reconstrucción por HTTP y consultas para el informe
+
+- **Problema:** la reconstrucción exacta (criterio 10) solo existía dentro de una prueba, y el informe de Julia no tenía de dónde leer las consultas.
+- **Alternativas:** volver a ejecutar la pregunta sobre el snapshot vigente (descartada: daría otra respuesta si llegó evidencia); reconstruir sobre el snapshot guardado.
+- **Decisión:** `GET /consultas`, `GET /consultas/{id}` y `GET /consultas/{id}/reconstruir`. La reconstrucción arma el snapshot con la versión y la vista guardadas, le pregunta a Prolog y compara los JSON (el orden de las llaves no importa, porque JSONB las reordena). No guarda nada. En la página, cada consulta guardada tiene un botón "Reconstruir".
+- **Prueba:** `ReconstruccionPostgresTest` (después llegan una lectura y una corrección, y la respuesta sigue idéntica) y `ConsultasHttpTest` (5 pruebas).
+
+### 2026-12-01 · `run.sh` falla en voz alta
+
+- **Problema:** si faltaba `cabal`, `run.sh` solo avisaba y seguía sin cargar los ocho archivos; la demo se rompía sin que se notara.
+- **Alternativas:** seguir avisando (descartada); detener todo con un error claro, salvo `--sin-haskell` explícito.
+- **Decisión:** `run.sh` comprueba que PostgreSQL responda (y lo intenta arrancar), se detiene si Haskell no está o falla, acepta `HALLEY_HASKELL_CMD` y `HALLEY_JULIA_FLAGS` para los atajos de Windows y tiene `--informe`.
+- **Prueba:** `run.sh` sobre una base vacía: 57 eventos y 13 problemas; sin `cabal` termina con error antes de arrancar ningún servicio.
+
+### 2026-12-01 · Simulador con tarjetas y presencia (con Integrante 3)
+
+- **Problema:** el enunciado pide lecturas en vivo de tarjetas, presencia y temperatura; el receptor aceptaba las tres, pero el simulador solo reproducía `temperatura.csv`.
+- **Alternativas:** inventar lecturas al azar (descartada: no son reproducibles y podrían contradecir el caso); un guion fijo, separado de la evidencia original.
+- **Decisión:** `data/simulacion/guion_vivo.jsonl`, fuera de `data/entrada` (no es evidencia del caso), con presencia a las 02:45 y 03:00 y dos usos de la tarjeta del jefe (02:56 y 02:58), coherentes con la bitácora de las 03:00 ("revisamos todos los módulos"). El simulador lo mezcla por hora con las temperaturas.
+- **Prueba:** 14 pruebas nuevas en `julia/test/test_simulador.jl` (182 en total) y, en el navegador, la alerta "¿Quién pudo estar en ALM entre 02:55 y 03:05? Cambió de no se puede saber a posible: okafor".

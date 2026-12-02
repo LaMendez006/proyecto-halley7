@@ -299,8 +299,11 @@ class ServidorHttpTest {
     }
 
     @Test
-    void consultasRechazaGet() throws Exception {
-        assertEquals(405, get("/consultas").statusCode());
+    void consultasRechazaPut() throws Exception {
+        HttpResponse<String> r = cliente.send(
+                HttpRequest.newBuilder(url("/consultas")).PUT(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertEquals(405, r.statusCode());
     }
 
     // ------------------------------------------------------------------

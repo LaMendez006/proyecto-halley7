@@ -1,8 +1,8 @@
 # Contrato de comunicación — Halley-7
 
 Este documento describe los JSON y endpoints que unen los componentes.
-La sección de Haskell/Julia C6 la mantiene el Integrante 1; el Integrante 2
-debe completar la sección de Java/PostgreSQL y el Integrante 3 la de Prolog.
+La sección de Haskell/Julia C6 la mantiene el Integrante 1, la de Java/PostgreSQL
+el Integrante 2 y la de Prolog el Integrante 3.
 
 ## Puertos
 
@@ -144,8 +144,8 @@ El informe consume:
 |---|---|---|
 | `GET /evidencia?vista=corregida` | Eventos para la línea de tiempo | ✅ existe |
 | `GET /integridad` | Estado de la cadena de hashes | ✅ existe |
-| `GET /problemas` | Tabla de problemas del informe | ❌ pendiente (I2) |
-| `GET /consultas` | Historial de preguntas y respuestas | ❌ pendiente (I2) |
+| `GET /problemas` | Tabla de problemas del informe | ✅ existe |
+| `GET /consultas` | Historial de preguntas y respuestas | ✅ existe |
 
 ### Forma esperada de `GET /problemas`
 
@@ -190,9 +190,10 @@ El informe consume:
 }
 ```
 
-Mientras esos dos endpoints no existan, `generar_informe.jl --offline` usa
-`salida/timeline.json` y `salida/problemas.json`; la sección de consultas
-queda vacía.
+`respuesta` es el JSON completo que devolvió Prolog (incluye `detalle`,
+`snapshot_version` y `origen_evidencia`). Si Java no está arriba,
+`generar_informe.jl --offline` usa `salida/timeline.json` y
+`salida/problemas.json`, y la sección de consultas queda vacía.
 
 ## Java ↔ Prolog
 
@@ -203,17 +204,31 @@ queda vacía.
 - La especificación completa de los predicados está en
   `prolog/servidor.pl` y `docs/no_se_puede_saber.md` (Integrante 3).
 
-## Endpoints pendientes de Java (Integrante 2)
+## API de Java (Integrante 2)
 
-| Endpoint | Para qué |
-|---|---|
-| `GET /problemas` | Informe C6 |
-| `GET /consultas` | Informe C6 |
-| `POST /correcciones` | C5: correcciones como versiones |
-| `GET /consultas/{id}/reconstruir` | C5: reconstrucción exacta |
-| `GET /alertas?investigador=...` | C4: alertas SSE dirigidas |
-| `GET /` | Fase 7: pantalla de resultados |
+Todas las respuestas son JSON (salvo `/` y `/alertas`). Los errores tienen la forma
+`{"ok":false,"error":"..."}`.
 
-Este documento queda **incompleto** hasta que Integrante 2 complete la
-sección de Java/PostgreSQL y confirme las formas de `/problemas` y
-`/consultas`.
+| Método y ruta | Para qué | Respuestas |
+|---|---|---|
+| `GET /ping` | Saber si Java está vivo | 200 `{"servicio":"java","ok":true}` |
+| `POST /evidencia` | Lote de Haskell o Julia: `{"eventos":[...],"problemas":[...]}` | 200 `{"ok":true,"eventos_nuevos","problemas_nuevos","ya_existian","ultimo_seq"}` · 400 dato inválido (no reintentar) · 503 base caída (reintentar) |
+| `GET /evidencia?vista=original\|corregida&snapshot=N` | Snapshot de la evidencia; sin `snapshot`, el vigente | 200 `{"snapshot_version","vista","cantidad","evidencia":[...]}` · 400 · 503 |
+| `GET /problemas` | Problemas de las fuentes con su evidencia | 200 `{"cantidad","problemas":[...]}` · 503 |
+| `POST /consultas` | `{"investigador","vista"?, "pregunta":{...}}` | 200 `{"consulta_id","investigador","snapshot_version","vista","respuesta":{...}}` · 400 · 502 Prolog respondió algo inválido · 503 Prolog o base caídos (no se guarda nada) |
+| `GET /consultas` | Todas las consultas con su respuesta | 200 (forma de arriba) · 503 |
+| `GET /consultas/{id}` | Una consulta | 200 · 404 · 503 |
+| `GET /consultas/{id}/reconstruir` | Repite la pregunta sobre el snapshot guardado | 200 `{"consulta_id","snapshot_version","vista","identica","guardada","reconstruida"}` · 404 · 502 · 503 |
+| `POST /correcciones` | `{"evidencia_id","campo","valor_nuevo","motivo","autor"}`; campos: `ts_utc`, `persona_id`, `tarjeta_codigo`, `modulo_id`, `estado` | 200 `{"ok":true,"correccion_id","evidencia_id","version","ultimo_seq"}` · 400 · 503 |
+| `GET /integridad` | Recalcula la cadena | 200 `{"ok":true,"eslabones_revisados","ultimo_hash_valido"}` o `{"ok":false,...,"roto":{"seq","tabla","registro_id","motivo"}}` · 503 |
+| `GET /alertas?investigador=ana` | Canal SSE | eventos `conectado` y `alerta` (`{"pregunta","antes","ahora","evidencia_nueva","consulta_anterior","consulta_nueva","snapshot_version"}`); latido cada 15 s |
+| `GET /` | Página de los investigadores | HTML |
+
+### Formato del lote (`POST /evidencia`)
+
+Campos obligatorios de cada evento: `id`, `fuente`, `tipo`, `estado`, `crudo`. Opcionales:
+`origen` (`archivo` por defecto, `vivo` o `derivada`), `persona_id`, `persona_texto`, `tarjeta`,
+`modulo`, `puerta`, `ts_utc` (ISO UTC con `Z`), `ts_precision`, `ts_margen_min`, `ts_original`,
+`datos` (objeto). Un id que ya existe se ignora (`ya_existian`), así un reintento nunca duplica.
+Cada problema: `id`, `fuente`, `tipo`, `descripcion`, `severidad`, y opcionales `linea`, `crudo`,
+`evidencia` (ids que deben existir).

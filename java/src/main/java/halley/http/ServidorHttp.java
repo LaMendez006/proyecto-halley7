@@ -5,13 +5,16 @@ import halley.modelo.ResultadoCorreccion;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import halley.consultas.Reconstruccion;
 import halley.consultas.ResultadoConsulta;
 import halley.alertas.Vigilante;
 import halley.consultas.ServicioConsultas;
 import halley.custodia.ResultadoVerificacion;
+import halley.modelo.ConsultaGuardada;
 import halley.modelo.Correccion;
 import halley.modelo.Lote;
 import halley.modelo.ResultadoLote;
@@ -248,12 +251,38 @@ public final class ServidorHttp {
      *   <li>503: Prolog o la base no están disponibles. Se puede reintentar.</li>
      * </ul>
      * Nunca se inventa una respuesta: si algo falla, no se guarda nada.
+     *
+     * <p>También, para leer lo guardado:
+     * <ul>
+     *   <li>GET /consultas: todas las consultas con su respuesta (la página y el informe de Julia).</li>
+     *   <li>GET /consultas/{id}: una consulta.</li>
+     *   <li>GET /consultas/{id}/reconstruir: la vuelve a hacer sobre su mismo snapshot y
+     *       dice si la respuesta es idéntica (criterio 10).</li>
+     * </ul>
      */
     private void consultas(HttpExchange ex) throws IOException {
-        if (!"POST".equals(ex.getRequestMethod())) {
-            responderError(ex, 405, "metodo no permitido; use POST");
-            return;
+        // /consultas, /consultas/{id} o /consultas/{id}/reconstruir
+        String[] partes = ex.getRequestURI().getPath().replaceAll("/+$", "").split("/");
+        String metodo = ex.getRequestMethod();
+        if (partes.length == 2) {
+            switch (metodo) {
+                case "POST" -> preguntar(ex);
+                case "GET" -> listarConsultas(ex);
+                default -> responderError(ex, 405, "metodo no permitido; use GET o POST");
+            }
+        } else if (!"GET".equals(metodo)) {
+            responderError(ex, 405, "metodo no permitido; use GET");
+        } else if (partes.length == 3) {
+            leerConsulta(ex, partes[2]);
+        } else if (partes.length == 4 && partes[3].equals("reconstruir")) {
+            reconstruir(ex, partes[2]);
+        } else {
+            responderError(ex, 404, "no existe " + ex.getRequestURI().getPath());
         }
+    }
+
+    /** POST /consultas: la pregunta de un investigador (ver el comentario de consultas()). */
+    private void preguntar(HttpExchange ex) throws IOException {
         try {
             JsonNode cuerpo = leerJson(ex);
             if (!cuerpo.isObject()) {
@@ -282,6 +311,74 @@ public final class ServidorHttp {
             // si no, la base no está disponible (503).
             responderError(ex, e.esDatoInvalido() ? 502 : 503, e.getMessage());
         }
+    }
+
+    /** GET /consultas -> {"cantidad":n,"consultas":[...]} */
+    private void listarConsultas(HttpExchange ex) throws IOException {
+        try {
+            ArrayNode lista = JSON.createArrayNode();
+            for (ConsultaGuardada c : almacen.consultas()) {
+                lista.add(aJson(c));
+            }
+            ObjectNode cuerpo = JSON.createObjectNode();
+            cuerpo.put("cantidad", lista.size());
+            cuerpo.set("consultas", lista);
+            responderJson(ex, 200, cuerpo.toString());
+        } catch (AlmacenException e) {
+            responderError(ex, 503, e.getMessage());
+        }
+    }
+
+    /** GET /consultas/{id} */
+    private void leerConsulta(HttpExchange ex, String id) throws IOException {
+        try {
+            var c = almacen.consulta(id);
+            if (c.isEmpty()) {
+                responderError(ex, 404, "no existe la consulta " + id);
+                return;
+            }
+            responderJson(ex, 200, aJson(c.get()).toString());
+        } catch (AlmacenException e) {
+            responderError(ex, 503, e.getMessage());
+        }
+    }
+
+    /**
+     * GET /consultas/{id}/reconstruir: vuelve a hacer la pregunta sobre el
+     * snapshot guardado y la compara con la respuesta de entonces.
+     * Responde {"consulta_id", "snapshot_version", "vista", "identica", "guardada", "reconstruida"}.
+     */
+    private void reconstruir(HttpExchange ex, String id) throws IOException {
+        try {
+            Reconstruccion r = consultas.reconstruir(id);
+            ObjectNode cuerpo = JSON.createObjectNode();
+            cuerpo.put("consulta_id", r.consulta().id());
+            cuerpo.put("snapshot_version", r.consulta().snapshotVersion());
+            cuerpo.put("vista", r.consulta().vista());
+            cuerpo.put("identica", r.identica());
+            cuerpo.set("guardada", JSON.readTree(r.consulta().respuestaJson()));
+            cuerpo.set("reconstruida", JSON.readTree(r.reconstruidaJson()));
+            responderJson(ex, 200, cuerpo.toString());
+        } catch (IllegalArgumentException e) {
+            responderError(ex, 404, e.getMessage());
+        } catch (RazonadorException e) {
+            responderError(ex, e.esReintentable() ? 503 : 502, e.getMessage());
+        } catch (AlmacenException e) {
+            responderError(ex, 503, e.getMessage());
+        }
+    }
+
+    /** Una consulta guardada como JSON: la pregunta y la respuesta van como objetos. */
+    private static ObjectNode aJson(ConsultaGuardada c) throws JsonProcessingException {
+        ObjectNode o = JSON.createObjectNode();
+        o.put("id", c.id());
+        o.put("investigador", c.investigador());
+        o.set("pregunta", JSON.readTree(c.preguntaJson()));
+        o.put("snapshot_version", c.snapshotVersion());
+        o.put("vista", c.vista());
+        o.put("creado_en", c.creadoEn());
+        o.set("respuesta", JSON.readTree(c.respuestaJson()));
+        return o;
     }
 
     /**

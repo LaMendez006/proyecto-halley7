@@ -4,7 +4,9 @@
 #
 #  Reproduce las lecturas de temperatura de data/entrada/temperatura.csv
 #  en TIEMPO SIMULADO y las transmite al receptor (POST /lectura), igual
-#  que lo haría la estación. Con `continuo = true`, al terminar el
+#  que lo haría la estación. Después transmite, mezcladas por hora, las
+#  lecturas de TARJETAS y PRESENCIA de data/simulacion/guion_vivo.jsonl
+#  (el enunciado pide las tres clases de lectura en vivo). Con `continuo = true`, al terminar el
 #  histórico sigue generando lecturas nuevas cada `intervalo` segundos
 #  simulados ("los sensores siguen encendidos").
 #
@@ -25,7 +27,7 @@ using HTTP
 using JSON3
 
 export Sim, iniciar_sim!, pausar_sim!, reanudar_sim!, detener_sim!, estado_sim,
-       lecturas_historicas, emisor_http
+       lecturas_historicas, lecturas_guion, mezclar_lecturas, emisor_http
 
 Base.@kwdef mutable struct Sim
     emitir::Function                 # lectura (Dict) -> :ok | :rechazada | :error
@@ -61,6 +63,38 @@ function lecturas_historicas(ruta::AbstractString)
     end
     sort!(ls; by = l -> l["epoch"])
 end
+
+"""
+    lecturas_guion(ruta) -> Vector{Dict}
+
+Lecturas en vivo de tarjetas y presencia (data/simulacion/guion_vivo.jsonl):
+una por línea, con el formato de POST /lectura y su hora en "ts_utc". Se
+les pone "epoch" (lo que usa el simulador para el tiempo simulado; el
+receptor también lo acepta). Las líneas vacías o con # se ignoran. Si el
+archivo no existe, no hay guion: devuelve una lista vacía.
+"""
+function lecturas_guion(ruta::AbstractString)
+    ls = Dict{String,Any}[]
+    isfile(ruta) || return ls
+    for linea in eachline(ruta)
+        l = strip(linea)
+        (isempty(l) || startswith(l, "#")) && continue
+        d = JSON3.read(l, Dict{String,Any})
+        ts = DateTime(replace(String(d["ts_utc"]), r"Z$" => ""), dateformat"yyyy-mm-ddTHH:MM:SS")
+        delete!(d, "ts_utc")                       # manda "epoch", como en temperatura.csv
+        d["epoch"] = round(Int, datetime2unix(ts))
+        push!(ls, d)
+    end
+    sort!(ls; by = l -> l["epoch"])
+end
+
+"""
+    mezclar_lecturas(listas...) -> Vector{Dict}
+
+Une varias listas de lecturas y las ordena por hora. El orden es estable:
+a la misma hora, se respeta el orden en que venían.
+"""
+mezclar_lecturas(listas...) = sort!(reduce(vcat, listas; init = Dict{String,Any}[]); by = l -> l["epoch"])
 
 """
     emisor_http(url_lectura) -> función
@@ -126,7 +160,9 @@ function correr(s::Sim)
         # 2. Modo continuo: lecturas nuevas con un poco de ruido.
         if s.continuo && !isempty(s.historico)
             rng = Xoshiro(s.semilla)
-            ultimo = Dict(l["sensor"] => l["valor"] for l in s.historico)
+            # Solo los sensores de temperatura generan lecturas nuevas con ruido;
+            # las de tarjetas y presencia del guion no se repiten.
+            ultimo = Dict(l["sensor"] => l["valor"] for l in s.historico if haskey(l, "sensor"))
             t = s.historico[end]["epoch"]
             for _ in 1:s.max_generadas
                 activo(s) || return
