@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 560" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13">
+  <defs>
+    <marker id="f" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#102a43"/>
+    </marker>
+    <style>
+      .caja{fill:#f7fafc;stroke:#102a43;stroke-width:1.5;rx:8}
+      .java{fill:#e3eef7}
+      .db{fill:#eaf4ec}
+      .t{font-weight:600;font-size:14px;fill:#102a43}
+      .s{fill:#52667a;font-size:12px}
+      .l{stroke:#102a43;stroke-width:1.4;fill:none;marker-end:url(#f)}
+      .d{stroke:#102a43;stroke-width:1.4;fill:none;stroke-dasharray:5 4;marker-end:url(#f)}
+      .e{fill:#102a43;font-size:12px}
+    </style>
+  </defs>
+  <text x="490" y="26" text-anchor="middle" font-size="17" font-weight="600" fill="#102a43">Halley-7 · componentes y comunicación (HTTP + JSON; SSE para alertas)</text>
+
+  <!-- Entradas -->
+  <rect class="caja" x="20" y="70" width="190" height="86" rx="8"/>
+  <text class="t" x="115" y="96" text-anchor="middle">data/entrada (8 archivos)</text>
+  <text class="s" x="115" y="116" text-anchor="middle">6 fuentes + 2 de referencia</text>
+  <text class="s" x="115" y="134" text-anchor="middle">huellas en entrada.sha256</text>
+
+  <rect class="caja" x="20" y="250" width="190" height="86" rx="8"/>
+  <text class="t" x="115" y="276" text-anchor="middle">Simulador (Julia)</text>
+  <text class="s" x="115" y="296" text-anchor="middle">temperatura.csv +</text>
+  <text class="s" x="115" y="314" text-anchor="middle">guion de tarjetas y presencia</text>
+
+  <!-- Haskell -->
+  <rect class="caja" x="270" y="60" width="210" height="106" rx="8"/>
+  <text class="t" x="375" y="86" text-anchor="middle">Haskell · C1</text>
+  <text class="s" x="375" y="106" text-anchor="middle">parsers puros, tipos algebraicos,</text>
+  <text class="s" x="375" y="124" text-anchor="middle">hora UTC, identidad, problemas</text>
+  <text class="s" x="375" y="142" text-anchor="middle">CLI: --enviar (efectos en Main)</text>
+
+  <!-- Julia C3 -->
+  <rect class="caja" x="270" y="240" width="210" height="106" rx="8"/>
+  <text class="t" x="375" y="266" text-anchor="middle">Julia · C3 (puerto 8083)</text>
+  <text class="s" x="375" y="286" text-anchor="middle">receptor POST /lectura,</text>
+  <text class="s" x="375" y="304" text-anchor="middle">cola durable en disco (fsync),</text>
+  <text class="s" x="375" y="322" text-anchor="middle">anomalías, reenvío con reintentos</text>
+
+  <!-- Java -->
+  <rect class="caja java" x="540" y="120" width="230" height="170" rx="8"/>
+  <text class="t" x="655" y="146" text-anchor="middle">Java · C4 y C5 (puerto 8080)</text>
+  <text class="s" x="655" y="168" text-anchor="middle">servidor con pool de hilos</text>
+  <text class="s" x="655" y="186" text-anchor="middle">snapshots inmutables (versión)</text>
+  <text class="s" x="655" y="204" text-anchor="middle">cadena SHA-256 y verificador</text>
+  <text class="s" x="655" y="222" text-anchor="middle">correcciones como versiones</text>
+  <text class="s" x="655" y="240" text-anchor="middle">consultas, reconstrucción</text>
+  <text class="s" x="655" y="258" text-anchor="middle">vigilante de alertas (SSE)</text>
+  <text class="s" x="655" y="276" text-anchor="middle">página web en /</text>
+
+  <!-- PostgreSQL -->
+  <rect class="caja db" x="830" y="140" width="130" height="130" rx="8"/>
+  <text class="t" x="895" y="166" text-anchor="middle">PostgreSQL</text>
+  <text class="s" x="895" y="188" text-anchor="middle">tablas solo-anexo</text>
+  <text class="s" x="895" y="206" text-anchor="middle">triggers</text>
+  <text class="s" x="895" y="224" text-anchor="middle">INSERT/SELECT</text>
+  <text class="s" x="895" y="242" text-anchor="middle">cadena de hashes</text>
+
+  <!-- Prolog -->
+  <rect class="caja" x="560" y="380" width="200" height="96" rx="8"/>
+  <text class="t" x="660" y="406" text-anchor="middle">Prolog · C2 (puerto 8082)</text>
+  <text class="s" x="660" y="426" text-anchor="middle">grafo, accesos, tiempos;</text>
+  <text class="s" x="660" y="444" text-anchor="middle">posible / imposible /</text>
+  <text class="s" x="660" y="462" text-anchor="middle">no se puede saber + evidencia</text>
+
+  <!-- Navegador -->
+  <rect class="caja" x="830" y="370" width="130" height="80" rx="8"/>
+  <text class="t" x="895" y="396" text-anchor="middle">Investigadores</text>
+  <text class="s" x="895" y="416" text-anchor="middle">navegador</text>
+  <text class="s" x="895" y="434" text-anchor="middle">(varios a la vez)</text>
+
+  <!-- Julia C6 -->
+  <rect class="caja" x="270" y="420" width="210" height="86" rx="8"/>
+  <text class="t" x="375" y="446" text-anchor="middle">Julia · C6</text>
+  <text class="s" x="375" y="466" text-anchor="middle">informe del caso con</text>
+  <text class="s" x="375" y="484" text-anchor="middle">despacho múltiple → informe.html</text>
+
+  <!-- Flechas -->
+  <path class="l" d="M210,113 L268,113"/>
+  <path class="l" d="M210,293 L268,293"/>
+  <text class="e" x="214" y="240">POST /lectura</text>
+  <path class="l" d="M480,113 C510,113 510,170 538,170"/>
+  <text class="e" x="488" y="98">POST /evidencia</text>
+  <path class="l" d="M480,293 C510,293 510,240 538,240"/>
+  <text class="e" x="488" y="318">POST /evidencia</text>
+  <path class="l" d="M770,205 L828,205"/>
+  <text class="e" x="776" y="196">JDBC</text>
+  <path class="l" d="M655,290 L655,378"/>
+  <text class="e" x="662" y="340">POST /preguntar</text>
+  <text class="e" x="662" y="356">(pregunta + snapshot)</text>
+  <path class="l" d="M895,368 C895,320 800,290 772,270"/>
+  <text class="e" x="830" y="330">/consultas, /correcciones</text>
+  <path class="d" d="M772,282 C820,330 860,330 880,368"/>
+  <text class="e" x="760" y="355">SSE /alertas</text>
+  <path class="l" d="M540,270 C500,330 450,380 420,418"/>
+  <text class="e" x="400" y="392">GET /evidencia, /problemas,</text>
+  <text class="e" x="400" y="408">/consultas, /integridad</text>
+
+  <text x="20" y="540" class="s">run.sh arranca PostgreSQL (si hace falta), Java, Prolog y Julia, espera sus /ping y ejecuta Haskell. stop.sh los detiene.</text>
+</svg>

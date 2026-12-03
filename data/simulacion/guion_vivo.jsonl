@@ -1,0 +1,22 @@
+# Halley-7 · Guion de lecturas EN VIVO de tarjetas y presencia para el simulador (C3).
+# NO es evidencia del caso: son lecturas nuevas que la estación "sigue transmitiendo"
+# después del histórico, para la demostración. Una lectura por línea, con el mismo
+# formato de POST /lectura del receptor de Julia (julia/src/Lecturas.jl).
+# El simulador las mezcla por hora con temperatura.csv y las transmite en orden.
+# Las líneas que empiezan con # se ignoran.
+{"tipo":"presencia","modulo":"COM","personas":1,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"presencia","modulo":"DOR","personas":1,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"presencia","modulo":"LAB-A","personas":1,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"presencia","modulo":"LAB-B","personas":0,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"presencia","modulo":"GEN","personas":0,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"presencia","modulo":"RAD","personas":2,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"presencia","modulo":"ALM","personas":0,"ts_utc":"2041-06-14T02:45:00Z"}
+{"tipo":"tarjeta","tarjeta":"JS-01","puerta":"P5","desde":"RAD","hacia":"GEN","resultado":"OK","ts_utc":"2041-06-14T02:56:20Z"}
+{"tipo":"tarjeta","tarjeta":"JS-01","puerta":"P7","desde":"GEN","hacia":"ALM","resultado":"OK","ts_utc":"2041-06-14T02:58:05Z"}
+{"tipo":"presencia","modulo":"COM","personas":0,"ts_utc":"2041-06-14T03:00:00Z"}
+{"tipo":"presencia","modulo":"DOR","personas":1,"ts_utc":"2041-06-14T03:00:00Z"}
+{"tipo":"presencia","modulo":"LAB-A","personas":1,"ts_utc":"2041-06-14T03:00:00Z"}
+{"tipo":"presencia","modulo":"LAB-B","personas":0,"ts_utc":"2041-06-14T03:00:00Z"}
+{"tipo":"presencia","modulo":"GEN","personas":0,"ts_utc":"2041-06-14T03:00:00Z"}
+{"tipo":"presencia","modulo":"RAD","personas":2,"ts_utc":"2041-06-14T03:00:00Z"}
+{"tipo":"presencia","modulo":"ALM","personas":1,"ts_utc":"2041-06-14T03:00:00Z"}

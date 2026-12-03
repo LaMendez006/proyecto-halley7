@@ -45,7 +45,10 @@ function main()
     # El simulador transmite por HTTP al propio receptor, igual que la
     # estación real: así la demostración recorre el camino completo.
     sim = Sim(emitir = emisor_http("http://127.0.0.1:$puerto/lectura"),
-              historico = lecturas_historicas(joinpath(RAIZ, "data", "entrada", "temperatura.csv")),
+              # Temperaturas del histórico + tarjetas y presencia del guion, en orden de hora.
+              historico = mezclar_lecturas(
+                  lecturas_historicas(joinpath(RAIZ, "data", "entrada", "temperatura.csv")),
+                  lecturas_guion(joinpath(RAIZ, "data", "simulacion", "guion_vivo.jsonl"))),
               velocidad = parse(Float64, get(ENV, "HALLEY_SIM_VELOCIDAD", "60")))
 
     tarjetas = tarjetas_de_personal(joinpath(RAIZ, "data", "entrada", "personal.csv"))

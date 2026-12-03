@@ -43,3 +43,25 @@ El enunciado permite usar IA para consultar dudas siempre que se declare. Cada i
   - las secciones y el formato del informe.
 
   Las justificaciones están en `docs/BITACORA.md`. El Integrante 1 debe poder explicar el código y las decisiones sin ayuda en la sustentación; la IA se usó como apoyo, no para delegar el criterio.
+
+## Integrante 2 (Java C4 y C5, PostgreSQL)
+
+- **Herramienta:** Claude (Anthropic), en conversaciones de chat.
+- **Para qué se usó:**
+  - diseñar el modelo de datos, los triggers solo-anexo, la cadena de hashes y los snapshots;
+  - proponer y redactar el código de Java (servidor HTTP, almacén, custodia, cliente de Prolog, consultas, correcciones, vigilante de alertas y página web) y sus pruebas JUnit;
+  - redactar `scripts/setup_db.sh`, `verificar_cadena.sh`, `demo_manipulacion.sh`, `prueba_concurrencia.sh`, `prueba_robustez.sh` y `generar_informe.sh`;
+  - resolver problemas de entorno en Windows (codificación de `psql`, saltos de línea CRLF, bloqueos de OneDrive en `target/` y `dist-newstyle/`);
+  - revisar la integración con Haskell, Prolog y Julia, y redactar la documentación (`formato_hash.md`, las entradas de esta bitácora, `pruebas_robustez.md`, el informe escrito).
+- **Cierre del proyecto (1 de diciembre):** también con Claude se agregaron `GET /consultas`, la reconstrucción por HTTP, el guion de tarjetas y presencia del simulador, el endurecimiento de `run.sh` y los scripts de robustez. Esos cambios se probaron en un entorno aparte (Linux, PostgreSQL 16, GHC 9.4, Julia 1.9, SWI-Prolog 9) y deben revisarlos y explicarlos los responsables de cada componente antes de la sustentación.
+- **Cómo se verificó lo generado:**
+  - cada commit se compiló y se probó en el equipo del integrante: `mvn package` (74 pruebas) y `HALLEY_TEST_DB=1 mvn package` contra `halley7_test` (91 pruebas);
+  - pruebas en vivo con `curl` y en el navegador: carga de los 8 archivos, preguntas a Prolog, correcciones, alertas, verificación y demo de manipulación;
+  - pruebas de integración A, B y C con Julia y Prolog (conteos exactos: 390 lecturas emitidas = 390 en la base = 390 eslabones);
+  - pruebas de robustez documentadas en `docs/pruebas_robustez.md`.
+- **Decisiones propias del equipo:**
+  - la asignación de C4 y C5 a Java, y PostgreSQL nativo en vez de Docker;
+  - los acuerdos de contrato con Haskell, Prolog y Julia (formato del lote, tarjetas desconocidas como sospechosas, códigos 200/400/503);
+  - la revisión de cada Pull Request.
+
+  Las justificaciones están en `docs/BITACORA.md`. El Integrante 2 debe poder explicar el código y las decisiones sin ayuda en la sustentación; la IA se usó como apoyo, no para delegar el criterio.

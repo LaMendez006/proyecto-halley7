@@ -108,7 +108,9 @@ public final class ClienteProlog implements Razonador {
                 ultimoError = "Prolog respondió 503: " + r.body();
             } catch (IOException e) {
                 // Conexión rechazada, tiempo agotado...: Prolog no está disponible.
-                ultimoError = "Prolog no disponible: " + e.getMessage();
+                // Algunas excepciones de conexión no traen mensaje: se usa su tipo.
+                String detalle = e.getMessage() != null ? e.getMessage() : "sin conexión (" + e.getClass().getSimpleName() + ")";
+                ultimoError = "Prolog no disponible: " + detalle;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new RazonadorException("Consulta a Prolog interrumpida", true, e);

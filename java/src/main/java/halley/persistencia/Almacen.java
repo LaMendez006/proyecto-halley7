@@ -1,12 +1,16 @@
 package halley.persistencia;
 
 import halley.custodia.ResultadoVerificacion;
+import halley.modelo.ConsultaGuardada;
 import halley.modelo.Correccion;
 import halley.modelo.Lote;
 import halley.modelo.RegistroConsulta;
 import halley.modelo.ResultadoCorreccion;
 import halley.modelo.ResultadoLote;
 import halley.modelo.Snapshot;
+
+import java.util.List;
+import java.util.Optional;
 
 /**
  * Dónde se guarda la evidencia.
@@ -97,5 +101,20 @@ public interface Almacen {
      */
     default String problemasJson() throws AlmacenException {
         throw new AlmacenException("Este almacén no lista problemas", false, null);
+    }
+
+    /**
+     * Todas las consultas guardadas, en orden, cada una con su respuesta
+     * (GET /consultas: la página y el informe de Julia).
+     *
+     * <p>Método {@code default}: los almacenes falsos no tienen que implementarlo.
+     */
+    default List<ConsultaGuardada> consultas() throws AlmacenException {
+        throw new AlmacenException("Este almacén no lista consultas", false, null);
+    }
+
+    /** Una consulta guardada por su id (vacío si no existe). */
+    default Optional<ConsultaGuardada> consulta(String id) throws AlmacenException {
+        throw new AlmacenException("Este almacén no lee consultas", false, null);
     }
 }

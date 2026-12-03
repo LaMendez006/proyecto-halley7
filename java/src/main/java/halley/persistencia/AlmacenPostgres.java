@@ -9,6 +9,7 @@ import halley.custodia.LectorCanonico;
 import halley.custodia.ResultadoVerificacion;
 import halley.custodia.Sha256;
 import halley.custodia.VerificadorCadena;
+import halley.modelo.ConsultaGuardada;
 import halley.modelo.Correccion;
 import halley.modelo.EventoEntrada;
 import halley.modelo.Lote;
@@ -25,8 +26,11 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 /**
  * Almacén de evidencia en PostgreSQL con cadena de hashes.
@@ -201,7 +205,12 @@ public final class AlmacenPostgres implements Almacen {
             conn.setReadOnly(true);
             try {
                 long version;
-                try (PreparedStatement ps = conn.prepareStatement("SELECT coalesce(max(seq), 0) FROM cadena");
+                // La versión es el último eslabón de EVIDENCIA (evidencia, problemas o
+                // correcciones). Los eslabones de consultas y respuestas no cambian lo
+                // que ve Prolog: así dos investigadores que preguntan a la vez
+                // reciben la misma versión y la misma respuesta (C4).
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT coalesce(max(seq), 0) FROM cadena WHERE tabla IN ('evidencia', 'problemas', 'correcciones')");
                      ResultSet rs = ps.executeQuery()) {
                     rs.next();
                     version = rs.getLong(1);
@@ -584,6 +593,53 @@ public final class AlmacenPostgres implements Almacen {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException("No se pudo escribir la lista de problemas", e);
         }
+    }
+
+
+    // ------------------------------------------------------------------
+    // Consultas guardadas (lectura)
+    // ------------------------------------------------------------------
+
+    private static final String SQL_CONSULTAS = """
+            SELECT c.id, c.investigador_id, c.pregunta::text AS pregunta, c.snapshot_version, c.vista,
+                   to_char(c.creado_en AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS creado_en,
+                   r.contenido::text AS respuesta
+            FROM consultas c
+            JOIN respuestas r ON r.consulta_id = c.id
+            """;
+
+    @Override
+    public List<ConsultaGuardada> consultas() throws AlmacenException {
+        try (Connection conn = bd.conectar();
+             PreparedStatement ps = conn.prepareStatement(SQL_CONSULTAS + " ORDER BY c.seq");
+             ResultSet rs = ps.executeQuery()) {
+            List<ConsultaGuardada> lista = new ArrayList<>();
+            while (rs.next()) {
+                lista.add(aConsulta(rs));
+            }
+            return lista;
+        } catch (SQLException e) {
+            throw new AlmacenException("Base de datos no disponible: " + e.getMessage(), false, e);
+        }
+    }
+
+    @Override
+    public Optional<ConsultaGuardada> consulta(String id) throws AlmacenException {
+        try (Connection conn = bd.conectar();
+             PreparedStatement ps = conn.prepareStatement(SQL_CONSULTAS + " WHERE c.id = ?")) {
+            ps.setString(1, id);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? Optional.of(aConsulta(rs)) : Optional.empty();
+            }
+        } catch (SQLException e) {
+            throw new AlmacenException("Base de datos no disponible: " + e.getMessage(), false, e);
+        }
+    }
+
+    private static ConsultaGuardada aConsulta(ResultSet rs) throws SQLException {
+        return new ConsultaGuardada(rs.getString("id"), rs.getString("investigador_id"), rs.getString("pregunta"),
+                rs.getLong("snapshot_version"), rs.getString("vista"), rs.getString("creado_en"),
+                rs.getString("respuesta"));
     }
 
 }

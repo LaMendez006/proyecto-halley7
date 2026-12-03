@@ -81,8 +81,8 @@ data/entrada (8 archivos)
 1. `generar_informe.jl` consulta Java:
    - `GET /evidencia?vista=corregida`
    - `GET /integridad`
-   - `GET /problemas` (pendiente de I2)
-   - `GET /consultas` (pendiente de I2)
+   - `GET /problemas`
+   - `GET /consultas` (cada consulta con su respuesta y evidencia)
 2. Convierte cada evento a `EvTarjeta`, `EvPresencia`, `EvTemperatura`,
    `EvEnergia`, `EvRadio`, `EvBitacora`, `EvAnomalia` o `EvOtra`.
 3. `describir` y `citar` usan despacho múltiple.
@@ -104,16 +104,36 @@ data/entrada (8 archivos)
 - 40 pruebas específicas del informe.
 - Informe generado con 56 eventos y 13 problemas.
 
-## Java y PostgreSQL (completar Integrante 2)
+## Java y PostgreSQL (Integrante 2)
 
-- Servidor concurrente con pool de hilos.
-- `Snapshot` inmutable; cada consulta captura su versión desde la base.
-- `AlmacenPostgres` con inserciones solo-anexo y cadena SHA-256.
-- Triggers y permisos `INSERT/SELECT` únicamente.
-- Falta: `GET /problemas`, `GET /consultas`, `POST /correcciones`,
-  reconstrucción, SSE de alertas y pantalla web.
+### Paquetes y clases
 
-## Prolog (completar Integrante 3)
+| Paquete | Clases | Responsabilidad |
+|---|---|---|
+| `http` | `ServidorHttp` | Servidor del JDK con pool fijo de hilos; todas las rutas; página web en `/` |
+| `persistencia` | `Almacen` (interfaz), `AlmacenPostgres`, `BaseDatos` | Única puerta a PostgreSQL: lotes, snapshots, consultas, correcciones, verificación |
+| `custodia` | `Sha256`, `Canonico`, `LectorCanonico`, `VerificadorCadena` | Cadena de hashes y verificación |
+| `modelo` | `Lote`, `EventoEntrada`, `ProblemaEntrada`, `Snapshot`, `Correccion`, `RegistroConsulta`, `ConsultaGuardada` | Datos inmutables (`record`) con validación de forma |
+| `razonador` | `Razonador` (interfaz), `ClienteProlog` | Cliente HTTP de Prolog con reintentos y validación |
+| `consultas` | `ServicioConsultas`, `Reconstruccion` | Foto, pregunta, guardado y reconstrucción |
+| `alertas` | `Vigilante`, `Oyente` | Repreguntar cuando llega evidencia y avisar por SSE |
+
+`Almacen` y `Razonador` son interfaces: las pruebas usan versiones falsas en memoria, y el servidor no sabe que detrás hay PostgreSQL o Prolog.
+
+### Garantías
+
+- **C4 · Consultas consistentes:** cada consulta lee un `Snapshot` en una transacción `REPEATABLE READ`; la versión es el último eslabón de evidencia, problemas o correcciones. Con la misma versión, Prolog (determinista) da la misma respuesta.
+- **C4 · Alertas:** `GET /alertas?investigador=...` (SSE); el `Vigilante` corre en su propio hilo y avisa solo a quien hizo la pregunta.
+- **C5 · Inmutabilidad:** triggers solo-anexo y permisos `INSERT/SELECT`; correcciones como versiones; vista original o corregida.
+- **C5 · Integridad:** cadena SHA-256 global, `GET /integridad`, `scripts/verificar_cadena.sh` y `scripts/demo_manipulacion.sh`.
+- **C5 · Trazabilidad:** cada consulta guarda pregunta, versión y vista; `GET /consultas/{id}/reconstruir` la repite sobre el mismo snapshot y compara.
+
+### Pruebas
+
+- 74 pruebas JUnit sin base y 91 con la base de pruebas (`HALLEY_TEST_DB=1`).
+- Robustez y concurrencia: `docs/pruebas_robustez.md`.
+
+## Prolog (Integrante 3)
 
 - Grafo de la estación y reglas de acceso/tiempo.
 - Evidencia recibida como snapshot, sin `assertz` global.
@@ -128,14 +148,14 @@ data/entrada (8 archivos)
 - Haskell y Julia C3 envían evidencia a Java.
 - Julia C6 lee de Java.
 - Java consulta a Prolog.
-- SSE queda pendiente para las alertas dirigidas.
+- Java envía las alertas dirigidas por SSE (`GET /alertas?investigador=...`).
+- Contrato completo de cada endpoint: `docs/contrato.md`.
 
 ## Riesgos y pendientes
 
 | Riesgo | Mitigación |
 |---|---|
-| Java no expone `/problemas` y `/consultas` | C6 usa `--offline`; se conecta al finalizar I2 |
+| Java caído al generar el informe | `./scripts/generar_informe.sh --offline` usa `salida/` |
 | Smart App Control bloquea ejecutables | ejecutar Haskell con GHCi y Julia con `--compiled-modules=no` |
-| Correcciones sin API | pendiente de I2 para C5 |
-| Alertas SSE sin implementar | pendiente de I2 para C4 |
-| Documento incompleto | I2 e I3 agregan sus secciones antes de la entrega |
+| Repositorio dentro de OneDrive | `run.sh` compila Haskell con `--builddir` fuera del repo; se recomienda mover el repo fuera de OneDrive |
+| Haskell no carga los 8 archivos | `run.sh` se detiene con error; no hay demo silenciosamente vacía |

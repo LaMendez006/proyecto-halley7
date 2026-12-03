@@ -1,6 +1,9 @@
 package halley.consultas;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import halley.modelo.ConsultaGuardada;
 import halley.modelo.RegistroConsulta;
 import halley.modelo.Snapshot;
 import halley.persistencia.Almacen;
@@ -79,5 +82,35 @@ public final class ServicioConsultas {
                 respuesta.resultado(), respuesta.razon(), respuesta.evidencia(), respuesta.contenidoJson()));
 
         return new ResultadoConsulta(consultaId, snapshot.version(), vista, respuesta);
+    }
+
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    /**
+     * Reconstruye una respuesta pasada (criterio 10): lee la consulta
+     * guardada, arma OTRA VEZ el snapshot con su versión y su vista
+     * ({@code Almacen.snapshot(version, vista)}), le hace la misma pregunta
+     * a Prolog y compara con la respuesta guardada.
+     *
+     * <p>No guarda nada: es una comprobación. Como el snapshot pasado es
+     * inmutable y Prolog es determinista, la respuesta debe ser idéntica
+     * aunque después hayan llegado lecturas o correcciones.
+     *
+     * @throws IllegalArgumentException si la consulta no existe (el servidor: 404)
+     */
+    public Reconstruccion reconstruir(String consultaId) throws AlmacenException, RazonadorException {
+        ConsultaGuardada c = almacen.consulta(consultaId)
+                .orElseThrow(() -> new IllegalArgumentException("no existe la consulta " + consultaId));
+        try {
+            JsonNode pregunta = JSON.readTree(c.preguntaJson());
+            Snapshot snapshot = almacen.snapshot(c.snapshotVersion(), c.vista());
+            RespuestaRazonador ahora = razonador.preguntar(pregunta, snapshot);
+            // JsonNode.equals compara campos y valores; el orden de las llaves
+            // no importa (PostgreSQL las reordena al guardar en JSONB).
+            boolean identica = JSON.readTree(c.respuestaJson()).equals(JSON.readTree(ahora.contenidoJson()));
+            return new Reconstruccion(c, ahora.contenidoJson(), identica);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("La consulta guardada no es JSON válido: " + consultaId, e);
+        }
     }
 }
